@@ -1,3 +1,4 @@
+using System.Net;
 using Doorman.Data;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -58,6 +59,7 @@ public static class AuthSetup
     /// <summary>Fly's client IP header (only when TrustFlyClientIp is on, i.e. behind Fly's proxy), else the socket address.</summary>
     public static string? ClientIp(this HttpContext ctx) =>
         (ctx.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("TrustFlyClientIp")
-            ? ctx.Request.Headers["Fly-Client-IP"].FirstOrDefault() : null)
+            && IPAddress.TryParse(ctx.Request.Headers["Fly-Client-IP"].FirstOrDefault(), out var ip)
+            ? ip.ToString() : null)
         ?? ctx.Connection.RemoteIpAddress?.ToString();
 }

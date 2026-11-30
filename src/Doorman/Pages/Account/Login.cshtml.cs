@@ -43,9 +43,13 @@ public class LoginModel(UserManager<DoormanUser> users, SignInManager<DoormanUse
             return Fail();
         }
 
+        // Replace, don't stack: revoke the Session behind any cookie we're about to overwrite.
+        if (User.FindFirstValue(AuthSetup.SessionClaim) is { } oldSid) await sessions.RevokeAsync(oldSid);
+
         var session = await sessions.CreateAsync(user.Id, ip, Truncate(Request.Headers.UserAgent.ToString(), 256));
         var principal = await signIn.CreateUserPrincipalAsync(user);
         ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(AuthSetup.SessionClaim, session.Id));
+        // Persistent on purpose: ADR 0001's 14-day sliding Session must survive browser restarts. Not "remember me" (spec §3 has no such option); the server-side Session enforces the real lifetime.
         await HttpContext.SignInAsync(AuthSetup.Scheme, principal, new AuthenticationProperties { IsPersistent = true });
         await audit.WriteAsync("login.succeeded", user.Id, ip: ip);
         return LocalRedirect(Url.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/");

@@ -137,6 +137,57 @@ public class SignInTests : IClassFixture<DoormanFactory>
     }
 
     [Fact]
+    public async Task Server_side_maximum_age_ends_a_session_whose_cookie_is_still_valid()
+    {
+        var name = await AddUser();
+        var c = await SignedIn(name);
+        Assert.Equal(HttpStatusCode.OK, await HomeStatus(c));
+        var created = _f.Time.GetUtcNow().UtcDateTime.AddDays(-31); // LastSeen stays fresh, so only MaxAge can reject
+        await Db(async db => await db.UserSessions.Where(s => s.UserId == db.Users.First(u => u.UserName == name).Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Created, created)));
+        Assert.Equal(HttpStatusCode.Redirect, await HomeStatus(c));
+    }
+
+    [Theory]
+    [InlineData("https://evil.example", "/")]
+    [InlineData("//evil.example", "/")]
+    [InlineData("/\\evil.example", "/")]
+    [InlineData("/some/page", "/some/page")]
+    public async Task Return_url_only_redirects_to_local_paths(string returnUrl, string expected)
+    {
+        var r = await Post(NewClient(), "/login",
+            new() { ["Username"] = await AddUser(), ["Password"] = Password, ["ReturnUrl"] = returnUrl });
+        Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
+        Assert.Equal(expected, r.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task Garbage_fly_client_ip_is_ignored()
+    {
+        var name = await AddUser();
+        var c = NewClient();
+        c.DefaultRequestHeaders.Add("Fly-Client-IP", new string('x', 500));
+        await Login(c, name, Password);
+        var s = await Db(db => db.UserSessions.SingleAsync(x => x.UserId == db.Users.First(u => u.UserName == name).Id));
+        Assert.True(s.Ip is null || IPAddress.TryParse(s.Ip, out _));
+    }
+
+    [Fact]
+    public async Task Signing_in_again_revokes_the_previous_session_but_a_wrong_password_does_not()
+    {
+        var name = await AddUser();
+        var c = await SignedIn(name);
+        await Login(c, name, "wrong password!!");
+        Assert.Equal(HttpStatusCode.OK, await HomeStatus(c));
+        await Login(c, name, Password);
+        var sessions = await Db(db => db.UserSessions.Where(s => s.UserId == db.Users.First(u => u.UserName == name).Id)
+            .OrderBy(s => s.Created).ToListAsync());
+        Assert.Equal(2, sessions.Count);
+        Assert.NotNull(sessions[0].RevokedAt);
+        Assert.Null(sessions[1].RevokedAt);
+    }
+
+    [Fact]
     public async Task Revoked_session_is_rejected()
     {
         var name = await AddUser();

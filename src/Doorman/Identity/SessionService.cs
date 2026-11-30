@@ -25,11 +25,13 @@ public class SessionService(DoormanDbContext db, TimeProvider time)
     /// <summary>True while the Session is live; bumps last-seen at most every 5 minutes.</summary>
     public async Task<bool> ValidateAsync(string sessionId)
     {
-        var s = await db.UserSessions.FindAsync(sessionId);
-        if (s is null || s.RevokedAt is not null) return false;
+        var row = await db.UserSessions.Where(x => x.Id == sessionId)
+            .Select(x => new { S = x, Deactivated = db.Users.Where(u => u.Id == x.UserId).Select(u => u.IsDeactivated).FirstOrDefault() })
+            .FirstOrDefaultAsync();
+        var s = row?.S;
+        if (s is null || s.RevokedAt is not null || row!.Deactivated) return false;
         var now = time.GetUtcNow().UtcDateTime;
         if (now - s.LastSeen > MaxInactivity || now - s.Created > MaxAge) return false;
-        if (await db.Users.AnyAsync(u => u.Id == s.UserId && u.IsDeactivated)) return false;
         if (now - s.LastSeen > LastSeenInterval)
         {
             s.LastSeen = now;
