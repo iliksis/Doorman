@@ -47,4 +47,11 @@ public class SessionService(DoormanDbContext db, TimeProvider time)
         s.RevokedAt = time.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync();
     }
+
+    public async Task RevokeAllAsync(string userId)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        await db.UserSessions.Where(s => s.UserId == userId && s.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now));
+    }
 }
