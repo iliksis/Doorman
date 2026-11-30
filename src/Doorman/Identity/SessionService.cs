@@ -22,22 +22,26 @@ public class SessionService(DoormanDbContext db, TimeProvider time)
         return s;
     }
 
-    /// <summary>True while the Session is live; bumps last-seen at most every 5 minutes.</summary>
-    public async Task<bool> ValidateAsync(string sessionId)
+    public async Task<bool> ValidateAsync(string sessionId) => await RejectionAsync(sessionId) is null;
+
+    /// <summary>Null while the Session is live (bumping last-seen at most every 5 minutes), else why it isn't.</summary>
+    public async Task<string?> RejectionAsync(string sessionId)
     {
         var row = await db.UserSessions.Where(x => x.Id == sessionId)
             .Select(x => new { S = x, Deactivated = db.Users.Where(u => u.Id == x.UserId).Select(u => u.IsDeactivated).FirstOrDefault() })
             .FirstOrDefaultAsync();
         var s = row?.S;
-        if (s is null || s.RevokedAt is not null || row!.Deactivated) return false;
+        if (s is null) return "session not found";
+        if (s.RevokedAt is not null) return "session revoked";
+        if (row!.Deactivated) return "user deactivated";
         var now = time.GetUtcNow().UtcDateTime;
-        if (now - s.LastSeen > MaxInactivity || now - s.Created > MaxAge) return false;
+        if (now - s.LastSeen > MaxInactivity || now - s.Created > MaxAge) return "session expired";
         if (now - s.LastSeen > LastSeenInterval)
         {
             s.LastSeen = now;
             await db.SaveChangesAsync();
         }
-        return true;
+        return null;
     }
 
     public async Task RevokeAsync(string sessionId)

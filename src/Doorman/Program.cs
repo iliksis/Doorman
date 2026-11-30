@@ -13,6 +13,7 @@ builder.Services.AddDbContextFactory<DoormanDbContext>((sp, o) =>
 builder.Services.AddScoped<AuditWriter>();
 builder.Services.AddDoormanAuth();
 builder.AddDoormanOidc();
+builder.Services.AddHostedService<Doorman.Identity.PruneService>();
 builder.Services.AddDataProtection().PersistKeysToDbContext<DoormanDbContext>();
 
 var app = builder.Build();
