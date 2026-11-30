@@ -12,6 +12,18 @@ _Avoid_: Client (except for OAuth protocol terms such as client ID or public/con
 A user's signed-in state at Doorman itself, which can be listed and revoked.
 _Avoid_: Using "session" for an App's own sign-in state
 
+**Role**:
+A named level of rights that an App defines in Doorman, such as `EDITOR`. Only the App gives it meaning.
+_Avoid_: Permission, group
+
+**Grant**:
+A user's access to one App, together with exactly one Role in it. Without a Grant, there's no access.
+_Avoid_: App access, assignment
+
+**Admin**:
+A user allowed to manage Doorman itself: users, Apps, Grants and Invites. This is unrelated to any App's Roles.
+_Avoid_: Using "admin" for an App Role such as tthub `ADMIN`
+
 **App credential**:
 A credential that an App issues and checks itself without Doorman, such as a calendar feed URL or an API token.
 _Avoid_: Token (on its own, which means a Doorman-issued OAuth token)
