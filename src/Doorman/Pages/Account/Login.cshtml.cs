@@ -1,0 +1,58 @@
+using System.Security.Claims;
+using Doorman.Audit;
+using Doorman.Identity;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+
+namespace Doorman.Pages.Account;
+
+[AllowAnonymous]
+public class LoginModel(UserManager<DoormanUser> users, SignInManager<DoormanUser> signIn,
+    SessionService sessions, AuditWriter audit) : PageModel
+{
+    [BindProperty] public string Username { get; set; } = "";
+    [BindProperty] public string Password { get; set; } = "";
+    [BindProperty(SupportsGet = true)] public string? ReturnUrl { get; set; }
+    public bool Error { get; private set; }
+
+    public async Task<IActionResult> OnPostAsync()
+    {
+        var ip = HttpContext.ClientIp();
+        var user = await users.FindByNameAsync(Username);
+        if (user is null)
+        {
+            // Unknown username: record "unknown user" without the typed text.
+            await audit.WriteAsync("login.failed", ip: ip, details: new { reason = "unknown user" });
+            return Fail();
+        }
+        if (user.IsDeactivated)
+        {
+            await audit.WriteAsync("login.failed", user.Id, ip: ip, details: new { reason = "deactivated" });
+            return Fail();
+        }
+
+        var result = await signIn.CheckPasswordSignInAsync(user, Password, lockoutOnFailure: true);
+        if (!result.Succeeded)
+        {
+            await audit.WriteAsync(result.IsLockedOut ? "login.lockout" : "login.failed", user.Id, ip: ip);
+            return Fail();
+        }
+
+        var session = await sessions.CreateAsync(user.Id, ip, Request.Headers.UserAgent.ToString());
+        var principal = await signIn.CreateUserPrincipalAsync(user);
+        ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(AuthSetup.SessionClaim, session.Id));
+        await HttpContext.SignInAsync(AuthSetup.Scheme, principal, new AuthenticationProperties { IsPersistent = true });
+        await audit.WriteAsync("login.succeeded", user.Id, ip: ip);
+        return LocalRedirect(Url.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/");
+    }
+
+    private PageResult Fail()
+    {
+        Error = true;
+        Password = "";
+        return Page();
+    }
+}

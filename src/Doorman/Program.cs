@@ -1,5 +1,6 @@
 using Doorman.Audit;
 using Doorman.Data;
+using Doorman.Identity;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,6 +11,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddDbContextFactory<DoormanDbContext>((sp, o) =>
     o.UseSqlite($"Data Source={DatabasePath(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>())}"));
 builder.Services.AddScoped<AuditWriter>();
+builder.Services.AddDoormanAuth();
 builder.Services.AddDataProtection().PersistKeysToDbContext<DoormanDbContext>();
 
 var app = builder.Build();
@@ -33,8 +35,9 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseRouting();
+app.UseAuthentication();
 app.UseAuthorization();
-app.MapStaticAssets();
+app.MapStaticAssets().AllowAnonymous();
 app.MapRazorPages().WithStaticAssets();
 
 app.Run();
