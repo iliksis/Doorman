@@ -7,8 +7,11 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRazorPages();
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddDbContextFactory<DoormanDbContext>(o =>
-    o.UseSqlite($"Data Source={builder.Configuration["Database:Path"] ?? "auth.db"}"));
+var dbPath = Path.GetFullPath(builder.Configuration["Database:Path"] ?? "auth.db", builder.Environment.ContentRootPath);
+// Fail loudly instead of creating the directory: a missing /data volume would silently put the DB on ephemeral disk.
+if (!Directory.Exists(Path.GetDirectoryName(dbPath)))
+    throw new InvalidOperationException($"Database directory for '{dbPath}' does not exist. Is the volume mounted?");
+builder.Services.AddDbContextFactory<DoormanDbContext>(o => o.UseSqlite($"Data Source={dbPath}"));
 builder.Services.AddScoped<AuditWriter>();
 builder.Services.AddDataProtection().PersistKeysToDbContext<DoormanDbContext>();
 
