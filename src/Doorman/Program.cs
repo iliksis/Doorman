@@ -9,9 +9,10 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorPages();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddDbContextFactory<DoormanDbContext>((sp, o) =>
-    o.UseSqlite($"Data Source={DatabasePath(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>())}"));
+    o.UseSqlite($"Data Source={DatabasePath(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>())}").UseOpenIddict());
 builder.Services.AddScoped<AuditWriter>();
 builder.Services.AddDoormanAuth();
+builder.AddDoormanOidc();
 builder.Services.AddDataProtection().PersistKeysToDbContext<DoormanDbContext>();
 
 var app = builder.Build();
@@ -37,6 +38,7 @@ if (!app.Environment.IsDevelopment())
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapDoormanOidc();
 app.MapStaticAssets().AllowAnonymous();
 app.MapRazorPages().WithStaticAssets();
 
