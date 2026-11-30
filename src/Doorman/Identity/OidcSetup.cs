@@ -28,14 +28,18 @@ public static class OidcSetup
             .AddCore(o => o.UseEntityFrameworkCore().UseDbContext<DoormanDbContext>())
             .AddServer(o =>
             {
-                o.SetAuthorizationEndpointUris("/connect/authorize").SetTokenEndpointUris("/connect/token");
+                o.SetAuthorizationEndpointUris("/connect/authorize").SetTokenEndpointUris("/connect/token")
+                    .SetEndSessionEndpointUris("/connect/endsession").SetIntrospectionEndpointUris("/connect/introspect")
+                    .SetRevocationEndpointUris("/connect/revoke");
                 o.AllowAuthorizationCodeFlow().AllowRefreshTokenFlow().RequireProofKeyForCodeExchange();
                 o.RegisterScopes(Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess);
                 o.SetAccessTokenLifetime(TokenLifetime).SetIdentityTokenLifetime(TokenLifetime)
                     .SetRefreshTokenLifetime(RefreshLifetime);
                 // Fly terminates TLS, so Kestrel sees http; the Secure cookie and HSTS cover transport security.
-                o.UseAspNetCore().EnableAuthorizationEndpointPassthrough().EnableTokenEndpointPassthrough()
+                o.UseAspNetCore().EnableAuthorizationEndpointPassthrough().EnableTokenEndpointPassthrough().EnableEndSessionEndpointPassthrough()
                     .DisableTransportSecurityRequirement();
+                // Spec §3: revocation for every client without per-App permission; OpenIddict itself refuses introspection from public clients.
+                o.IgnoreEndpointPermissions();
             });
     }
 
@@ -59,10 +63,11 @@ public static class OidcSetup
     {
         app.MapMethods("/connect/authorize", ["GET", "POST"], Authorize).AllowAnonymous();
         app.MapPost("/connect/token", Token).AllowAnonymous();
+        app.MapMethods("/connect/endsession", ["GET", "POST"], EndSession).AllowAnonymous();
     }
 
     private static async Task<IResult> Authorize(HttpContext ctx, IOpenIddictApplicationManager apps,
-        IOpenIddictAuthorizationManager authorizations, UserManager<DoormanUser> users)
+        IOpenIddictAuthorizationManager authorizations, UserManager<DoormanUser> users, TimeProvider time)
     {
         var request = ctx.GetOpenIddictServerRequest()!;
         var cookie = await ctx.AuthenticateAsync(AuthSetup.Scheme);
@@ -82,7 +87,8 @@ public static class OidcSetup
 
         var descriptor = new OpenIddictAuthorizationDescriptor
         {
-            Subject = user.Id, Type = AuthorizationTypes.Permanent, Status = Statuses.Valid,
+            Subject = user.Id, Type = AuthorizationTypes.AdHoc, Status = Statuses.Valid, CreationDate = time.GetUtcNow(), // CreationDate: PruneAsync skips rows without one;
+            // ad hoc: the hourly prune can remove them once their tokens are gone
             ApplicationId = await apps.GetIdAsync(app),
         };
         descriptor.Scopes.UnionWith(identity.GetScopes());
@@ -95,13 +101,26 @@ public static class OidcSetup
         return Results.SignIn(new ClaimsPrincipal(identity), authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
-    private static async Task<IResult> Token(HttpContext ctx, AuditWriter audit, DoormanDbContext db)
+    private static async Task<IResult> Token(HttpContext ctx, AuditWriter audit, DoormanDbContext db, SessionService sessions)
     {
         var request = ctx.GetOpenIddictServerRequest()!;
         if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
             return Results.Forbid(authenticationSchemes: [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
 
         var principal = (await ctx.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme)).Principal!;
+        if (request.IsRefreshTokenGrantType() && principal.FindFirstValue(AuthSetup.SessionClaim) is { } rsid)
+        {
+            // Spec §3: the Session behind the refresh token must still be live (also bumps last-seen).
+            if (await sessions.RejectionAsync(rsid) is { } reason)
+            {
+                await audit.WriteAsync("refresh.rejected", principal.GetClaim(Claims.Subject), request.ClientId, ctx.ClientIp(), new { sessionId = rsid, reason });
+                return Results.Forbid(new AuthenticationProperties(new Dictionary<string, string?>
+                {
+                    [OpenIddictServerAspNetCoreConstants.Properties.Error] = Errors.InvalidGrant,
+                    [OpenIddictServerAspNetCoreConstants.Properties.ErrorDescription] = "The session is no longer valid.",
+                }), [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
+            }
+        }
         if (request.IsAuthorizationCodeGrantType() && principal.FindFirstValue(AuthSetup.SessionClaim) is { } sid)
         {
             // Once per App and Session: the Details text is the dedup key.
@@ -110,5 +129,23 @@ public static class OidcSetup
                 await audit.WriteAsync("token.first_issued", principal.GetClaim(Claims.Subject), request.ClientId, ctx.ClientIp(), new { sessionId = sid });
         }
         return Results.SignIn(principal, authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+    }
+
+    private static async Task<IResult> EndSession(HttpContext ctx, SessionService sessions, AuditWriter audit)
+    {
+        // A bare GET must not log anyone out (any page could embed it): require an id_token_hint OpenIddict has validated.
+        var hint = (await ctx.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme)).Principal;
+        if (hint is null) return Results.Redirect("/");
+
+        var cookie = await ctx.AuthenticateAsync(AuthSetup.Scheme);
+        var userId = cookie.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (cookie.Succeeded && userId == hint.GetClaim(Claims.Subject))
+        {
+            if (cookie.Principal!.FindFirstValue(AuthSetup.SessionClaim) is { } sid) await sessions.RevokeAsync(sid);
+            await audit.WriteAsync("sign-out", userId, ip: ctx.ClientIp());
+            await ctx.SignOutAsync(AuthSetup.Scheme);
+        }
+        // OpenIddict validates and performs the post_logout_redirect_uri redirect, if any.
+        return Results.SignOut(authenticationSchemes: [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
     }
 }

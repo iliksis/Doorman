@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Doorman.Tests;
@@ -18,7 +19,12 @@ public sealed class DoormanFactory : WebApplicationFactory<Program>
         builder.ConfigureAppConfiguration((_, c) =>
             c.AddInMemoryCollection(new Dictionary<string, string?> { ["Database:Path"] = DbPath, ["TrustFlyClientIp"] = "true",
                 ["Oidc:SigningCertificate"] = NewCertificate(), ["Oidc:EncryptionCertificate"] = NewCertificate() }));
-        builder.ConfigureServices(s => s.AddSingleton<TimeProvider>(Time));
+        builder.ConfigureServices(s =>
+        {
+            s.AddSingleton<TimeProvider>(Time);
+            // The fake clock would fire the hourly prune mid-test against the shared SQLite file.
+            s.RemoveAll<Microsoft.Extensions.Hosting.IHostedService>();
+        });
     }
 
     private static string NewCertificate()
