@@ -24,6 +24,10 @@ _Avoid_: App access, assignment
 A user allowed to manage Doorman itself: users, Apps, Grants and Invites. This is unrelated to any App's Roles.
 _Avoid_: Using "admin" for an App Role such as tthub `ADMIN`
 
+**Reset link**:
+A single-use link through which a user sets a new password. Only an Admin, or the CLI, can create one.
+_Avoid_: Password reset token, recovery link
+
 **App credential**:
 A credential that an App issues and checks itself without Doorman, such as a calendar feed URL or an API token.
 _Avoid_: Token (on its own, which means a Doorman-issued OAuth token)
