@@ -38,7 +38,7 @@ public static class OidcSetup
                 // Fly terminates TLS, so Kestrel sees http; the Secure cookie and HSTS cover transport security.
                 o.UseAspNetCore().EnableAuthorizationEndpointPassthrough().EnableTokenEndpointPassthrough().EnableEndSessionEndpointPassthrough()
                     .DisableTransportSecurityRequirement();
-                // Spec ง3: revocation for every client without per-App permission; OpenIddict itself refuses introspection from public clients.
+                // Spec ยง3: revocation for every client without per-App permission; OpenIddict itself refuses introspection from public clients.
                 o.IgnoreEndpointPermissions();
             });
     }
@@ -67,7 +67,7 @@ public static class OidcSetup
     }
 
     private static async Task<IResult> Authorize(HttpContext ctx, IOpenIddictApplicationManager apps,
-        IOpenIddictAuthorizationManager authorizations, UserManager<DoormanUser> users)
+        IOpenIddictAuthorizationManager authorizations, UserManager<DoormanUser> users, TimeProvider time)
     {
         var request = ctx.GetOpenIddictServerRequest()!;
         var cookie = await ctx.AuthenticateAsync(AuthSetup.Scheme);
@@ -87,7 +87,8 @@ public static class OidcSetup
 
         var descriptor = new OpenIddictAuthorizationDescriptor
         {
-            Subject = user.Id, Type = AuthorizationTypes.Permanent, Status = Statuses.Valid,
+            Subject = user.Id, Type = AuthorizationTypes.AdHoc, Status = Statuses.Valid, CreationDate = time.GetUtcNow(), // CreationDate: PruneAsync skips rows without one;
+            // ad hoc: the hourly prune can remove them once their tokens are gone
             ApplicationId = await apps.GetIdAsync(app),
         };
         descriptor.Scopes.UnionWith(identity.GetScopes());
@@ -109,7 +110,7 @@ public static class OidcSetup
         var principal = (await ctx.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme)).Principal!;
         if (request.IsRefreshTokenGrantType() && principal.FindFirstValue(AuthSetup.SessionClaim) is { } rsid)
         {
-            // Spec ง3: the Session behind the refresh token must still be live (also bumps last-seen).
+            // Spec ยง3: the Session behind the refresh token must still be live (also bumps last-seen).
             if (await sessions.RejectionAsync(rsid) is { } reason)
             {
                 await audit.WriteAsync("refresh.rejected", principal.GetClaim(Claims.Subject), request.ClientId, ctx.ClientIp(), new { sessionId = rsid, reason });
@@ -132,11 +133,16 @@ public static class OidcSetup
 
     private static async Task<IResult> EndSession(HttpContext ctx, SessionService sessions, AuditWriter audit)
     {
+        // A bare GET must not log anyone out (any page could embed it): require an id_token_hint OpenIddict has validated.
+        var hint = (await ctx.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme)).Principal;
+        if (hint is null) return Results.Redirect("/");
+
         var cookie = await ctx.AuthenticateAsync(AuthSetup.Scheme);
-        if (cookie.Succeeded)
+        var userId = cookie.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (cookie.Succeeded && userId == hint.GetClaim(Claims.Subject))
         {
             if (cookie.Principal!.FindFirstValue(AuthSetup.SessionClaim) is { } sid) await sessions.RevokeAsync(sid);
-            await audit.WriteAsync("sign-out", cookie.Principal.FindFirstValue(ClaimTypes.NameIdentifier), ip: ctx.ClientIp());
+            await audit.WriteAsync("sign-out", userId, ip: ctx.ClientIp());
             await ctx.SignOutAsync(AuthSetup.Scheme);
         }
         // OpenIddict validates and performs the post_logout_redirect_uri redirect, if any.

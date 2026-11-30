@@ -20,7 +20,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
     private readonly DoormanFactory _f;
     public RefreshTests(DoormanFactory f) => _f = f;
 
-    private async Task<(HttpClient C, string Refresh, string UserId)> SignInAsync()
+    private async Task<(HttpClient C, string Refresh, string UserId, string IdToken)> SignInAsync()
     {
         var name = $"user{Guid.NewGuid():N}";
         string userId;
@@ -38,6 +38,8 @@ public class RefreshTests : IClassFixture<DoormanFactory>
                     Permissions =
                     {
                         OpenIddictConstants.Permissions.Endpoints.Authorization, OpenIddictConstants.Permissions.Endpoints.Token,
+                        OpenIddictConstants.Permissions.Endpoints.Revocation, OpenIddictConstants.Permissions.Endpoints.Introspection,
+                        OpenIddictConstants.Permissions.Endpoints.EndSession,
                         OpenIddictConstants.Permissions.GrantTypes.AuthorizationCode, OpenIddictConstants.Permissions.GrantTypes.RefreshToken,
                         OpenIddictConstants.Permissions.ResponseTypes.Code, OpenIddictConstants.Permissions.Scopes.Profile, "scp:offline_access",
                     },
@@ -63,7 +65,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
             ["client_id"] = "rapp", ["client_secret"] = "s3cret", ["code_verifier"] = verifier,
         }));
         var json = JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement;
-        return (c, json.GetProperty("refresh_token").GetString()!, userId);
+        return (c, json.GetProperty("refresh_token").GetString()!, userId, json.GetProperty("id_token").GetString()!);
     }
 
     private static Task<HttpResponseMessage> Refresh(HttpClient c, string refresh) =>
@@ -83,7 +85,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
     [Fact]
     public async Task Refresh_keeps_the_session_alive()
     {
-        var (c, refresh, _) = await SignInAsync();
+        var (c, refresh, _, _) = await SignInAsync();
         _f.Time.Advance(TimeSpan.FromDays(10));
         var res = await Refresh(c, refresh);
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
@@ -96,7 +98,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
     [Fact]
     public async Task Refresh_fails_after_session_revoked()
     {
-        var (c, refresh, userId) = await SignInAsync();
+        var (c, refresh, userId, _) = await SignInAsync();
         using (var scope = _f.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
@@ -108,7 +110,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
     [Fact]
     public async Task Refresh_fails_after_session_expires()
     {
-        var (c, refresh, userId) = await SignInAsync();
+        var (c, refresh, userId, _) = await SignInAsync();
         // Age the Session row, not the clock: the refresh token itself would expire first.
         using (var scope = _f.Services.CreateScope())
         {
@@ -123,7 +125,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
     [Fact]
     public async Task Refresh_fails_after_user_deactivated()
     {
-        var (c, refresh, userId) = await SignInAsync();
+        var (c, refresh, userId, _) = await SignInAsync();
         using (var scope = _f.Services.CreateScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>();
@@ -137,8 +139,12 @@ public class RefreshTests : IClassFixture<DoormanFactory>
     [Fact]
     public async Task End_session_ends_the_session_and_blocks_refresh()
     {
-        var (c, refresh, userId) = await SignInAsync();
+        var (c, refresh, userId, idToken) = await SignInAsync();
+        // A bare GET (e.g. an <img> on another site) must not end the Session.
         await c.GetAsync("/connect/endsession");
+        using (var scope = _f.Services.CreateScope())
+            Assert.Null((await scope.ServiceProvider.GetRequiredService<DoormanDbContext>().UserSessions.SingleAsync(s => s.UserId == userId)).RevokedAt);
+        await c.GetAsync("/connect/endsession?id_token_hint=" + idToken);
         using (var scope = _f.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
@@ -150,11 +156,26 @@ public class RefreshTests : IClassFixture<DoormanFactory>
     [Fact]
     public async Task Introspection_and_revocation_work_for_a_confidential_client()
     {
-        var (c, refresh, _) = await SignInAsync();
+        var (c, refresh, _, _) = await SignInAsync();
         var form = () => new FormUrlEncodedContent(new Dictionary<string, string>
             { ["client_id"] = "rapp", ["client_secret"] = "s3cret", ["token"] = refresh });
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/connect/introspect", form())).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/connect/revoke", form())).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Refresh(c, refresh)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Prune_removes_authorizations_once_tokens_are_gone()
+    {
+        await SignInAsync();
+        using var scope = _f.Services.CreateScope();
+        var future = DateTimeOffset.UtcNow.AddDays(60);
+        var tokens = scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>();
+        // Valid tokens only go away once expired (14 days of real time); revoking stands in for that.
+        await foreach (var t in tokens.ListAsync()) await tokens.TryRevokeAsync(t);
+        await tokens.PruneAsync(future);
+        Assert.Equal(0, await tokens.CountAsync());
+        await scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>().PruneAsync(future);
+        Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>().CountAsync());
     }
 }
