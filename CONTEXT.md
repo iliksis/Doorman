@@ -11,3 +11,7 @@ _Avoid_: Client (except for OAuth protocol terms such as client ID or public/con
 **Session**:
 A user's signed-in state at Doorman itself, which can be listed and revoked.
 _Avoid_: Using "session" for an App's own sign-in state
+
+**App credential**:
+A credential that an App issues and checks itself without Doorman, such as a calendar feed URL or an API token.
+_Avoid_: Token (on its own, which means a Doorman-issued OAuth token)
