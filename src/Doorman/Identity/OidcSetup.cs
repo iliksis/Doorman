@@ -33,8 +33,9 @@ public static class OidcSetup
                 o.RegisterScopes(Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess);
                 o.SetAccessTokenLifetime(TokenLifetime).SetIdentityTokenLifetime(TokenLifetime)
                     .SetRefreshTokenLifetime(RefreshLifetime);
-                var aspNet = o.UseAspNetCore().EnableAuthorizationEndpointPassthrough().EnableTokenEndpointPassthrough();
-                if (builder.Environment.IsDevelopment()) aspNet.DisableTransportSecurityRequirement(); // Fly terminates TLS in production
+                // Fly terminates TLS, so Kestrel sees http; the Secure cookie and HSTS cover transport security.
+                o.UseAspNetCore().EnableAuthorizationEndpointPassthrough().EnableTokenEndpointPassthrough()
+                    .DisableTransportSecurityRequirement();
             });
     }
 

@@ -102,4 +102,46 @@ public class OidcTests : IClassFixture<DoormanFactory>
         await Exchange(code2);
         Assert.Single(await db.AuditEvents.Where(e => e.EventType == "token.first_issued").ToListAsync());
     }
+
+    private async Task SeedApp(string clientId)
+    {
+        using var scope = _f.Services.CreateScope();
+        var apps = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+        if (await apps.FindByClientIdAsync(clientId) is not null) return;
+        await apps.CreateAsync(new OpenIddictApplicationDescriptor
+        {
+            ClientId = clientId, ClientSecret = "s3cret", RedirectUris = { new Uri(Redirect) },
+            Permissions =
+            {
+                OpenIddictConstants.Permissions.Endpoints.Authorization, OpenIddictConstants.Permissions.Endpoints.Token,
+                OpenIddictConstants.Permissions.GrantTypes.AuthorizationCode, OpenIddictConstants.Permissions.ResponseTypes.Code,
+            },
+        });
+    }
+
+    [Fact]
+    public async Task Authorize_without_pkce_challenge_is_rejected()
+    {
+        await SeedApp("pkce-app");
+        var c = _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var r = await c.GetAsync($"/connect/authorize?client_id=pkce-app&response_type=code&scope=openid&redirect_uri={Uri.EscapeDataString(Redirect)}");
+        // Errors go back to the redirect_uri, never to the login page.
+        Assert.DoesNotContain("/login", r.Headers.Location?.OriginalString ?? "");
+        Assert.NotEqual(HttpStatusCode.OK, r.StatusCode);
+        Assert.Contains("invalid_request", (r.Headers.Location?.OriginalString ?? "") + await r.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Token_exchange_with_wrong_code_verifier_fails()
+    {
+        await SeedApp("pkce-app");
+        var c = _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var res = await c.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code", ["code"] = "bogus", ["redirect_uri"] = Redirect,
+            ["client_id"] = "pkce-app", ["client_secret"] = "s3cret", ["code_verifier"] = "wrong",
+        }));
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Contains("invalid_grant", await res.Content.ReadAsStringAsync());
+    }
 }
