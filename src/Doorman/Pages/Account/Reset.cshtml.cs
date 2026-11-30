@@ -17,8 +17,8 @@ public class ResetModel(UserManager<DoormanUser> users, SessionService sessions,
     public async Task<IActionResult> OnPostAsync()
     {
         var user = await users.FindByIdAsync(UserId);
-        // Same message for unknown user, bad token and used/expired token.
-        var result = user is null ? IdentityResult.Failed(users.ErrorDescriber.InvalidToken())
+        // Same message for unknown/deactivated user, bad token and used/expired token.
+        var result = user is null || user.IsDeactivated ? IdentityResult.Failed(users.ErrorDescriber.InvalidToken())
             : await users.ResetPasswordAsync(user, Token, Password); // rotates the security stamp: single use
         if (!result.Succeeded)
         {
@@ -31,9 +31,10 @@ public class ResetModel(UserManager<DoormanUser> users, SessionService sessions,
             return Page();
         }
 
-        await users.SetLockoutEndDateAsync(user!, null);
-        await users.ResetAccessFailedCountAsync(user!);
+        // Sessions first: the password has already changed, so kill old Sessions before anything else can throw.
         await sessions.RevokeAllAsync(user!.Id);
+        await users.SetLockoutEndDateAsync(user, null);
+        await users.ResetAccessFailedCountAsync(user);
         await audit.WriteAsync("reset.completed", user.Id, ip: HttpContext.ClientIp());
         return RedirectToPage("/Account/Login");
     }

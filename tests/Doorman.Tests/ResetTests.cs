@@ -5,6 +5,7 @@ using Doorman.Identity;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -173,7 +174,7 @@ public class ResetTests : IClassFixture<DoormanFactory>
         Assert.Equal(HttpStatusCode.Redirect, (await UseLink(NewClient(), new Uri(link).PathAndQuery, NewPassword)).StatusCode);
         Assert.True(await CanLogin("root1", NewPassword));
         var events = await Db(db => db.AuditEvents.Where(e => e.UserId == user.Id).Select(e => e.EventType).ToListAsync());
-        Assert.Contains("create-admin", events);
+        Assert.Contains("cli.create_admin", events);
         Assert.Contains("reset.link_created", events);
     }
 
@@ -191,7 +192,31 @@ public class ResetTests : IClassFixture<DoormanFactory>
         var (code, link) = await RunCli(_f, "reset-link", name);
         Assert.Equal(0, code);
         Assert.Equal(HttpStatusCode.Redirect, (await UseLink(NewClient(), new Uri(link).PathAndQuery, NewPassword)).StatusCode);
-        Assert.Contains("reset-link", await Db(db => db.AuditEvents.Select(e => e.EventType).ToListAsync()));
+        Assert.Contains("cli.reset_link", await Db(db => db.AuditEvents.Select(e => e.EventType).ToListAsync()));
+    }
+
+    [Fact]
+    public async Task Create_admin_without_BaseUrl_fails_and_creates_no_user()
+    {
+        using var noBaseUrl = _f.WithWebHostBuilder(b => b.ConfigureAppConfiguration((_, c) =>
+            c.AddInMemoryCollection(new Dictionary<string, string?> { ["BaseUrl"] = "" })));
+        var w = new StringWriter();
+        Assert.Equal(1, await Cli.RunAsync(noBaseUrl.Services, ["create-admin", "nobase"], w));
+        Assert.False(await Db(db => db.Users.AnyAsync(u => u.UserName == "nobase")));
+    }
+
+    [Fact]
+    public async Task Deactivated_user_cannot_use_a_link_issued_earlier()
+    {
+        var name = await AddUser();
+        var link = await Link(name);
+        await Db(async db => await db.Users.Where(u => u.UserName == name)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.IsDeactivated, true)));
+        var r = await UseLink(NewClient(), link, NewPassword);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Contains("abgelaufen", await r.Content.ReadAsStringAsync());
+        Assert.DoesNotContain("reset.completed", await Db(db => db.AuditEvents
+            .Where(e => e.UserId == db.Users.First(u => u.UserName == name).Id).Select(e => e.EventType).ToListAsync()));
     }
 
     [Fact]

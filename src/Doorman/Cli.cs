@@ -16,6 +16,12 @@ public static class Cli
         }
 
         using var scope = services.CreateScope();
+        // Precondition of both commands: fail before create-admin leaves a half-created user.
+        if (string.IsNullOrWhiteSpace(scope.ServiceProvider.GetRequiredService<IConfiguration>()["BaseUrl"]))
+        {
+            await output.WriteLineAsync("Set BaseUrl (e.g. https://doorman.example) so Reset links are absolute.");
+            return 1;
+        }
         var users = scope.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>();
         var audit = scope.ServiceProvider.GetRequiredService<AuditWriter>();
         var links = scope.ServiceProvider.GetRequiredService<ResetLinkService>();
@@ -38,7 +44,7 @@ public static class Cli
         }
 
         var link = await links.CreateAsync(user);
-        await audit.WriteAsync(command, user.Id);
+        await audit.WriteAsync(command == "create-admin" ? "cli.create_admin" : "cli.reset_link", user.Id, details: new { source = "cli" });
         await output.WriteLineAsync(link);
         return 0;
     }
