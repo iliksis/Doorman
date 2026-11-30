@@ -10,12 +10,13 @@ namespace Doorman.Tests;
 public sealed class DoormanFactory : WebApplicationFactory<Program>
 {
     public string DbPath { get; } = Path.Combine(Path.GetTempPath(), $"doorman-{Guid.NewGuid():N}.db");
-    public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+    // Starts at the real time: the HTTP client drops cookies whose expiry is already past on the real clock.
+    public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.ConfigureAppConfiguration((_, c) =>
-            c.AddInMemoryCollection(new Dictionary<string, string?> { ["Database:Path"] = DbPath }));
+            c.AddInMemoryCollection(new Dictionary<string, string?> { ["Database:Path"] = DbPath, ["TrustFlyClientIp"] = "true" }));
         builder.ConfigureServices(s => s.AddSingleton<TimeProvider>(Time));
     }
 
