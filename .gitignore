@@ -480,3 +480,11 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# SQLite databases (hold Data Protection keys)
+*.db
+*.db-wal
+*.db-shm
+
+# Claude Code local files
+.claude/
