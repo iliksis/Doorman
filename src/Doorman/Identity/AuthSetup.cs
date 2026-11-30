@@ -45,13 +45,19 @@ public static class AuthSetup
         // The cookie handler must read the same (fakeable) clock as the rest of the app.
         services.AddOptions<CookieAuthenticationOptions>(Scheme)
             .Configure<TimeProvider>((o, t) => o.TimeProvider = t);
+        // Fly terminates TLS, so the request looks like http; force Secure outside Development.
+        services.AddOptions<CookieAuthenticationOptions>(Scheme)
+            .Configure<IHostEnvironment>((o, e) =>
+                o.Cookie.SecurePolicy = e.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always);
 
         services.AddScoped<SessionService>();
         services.AddAuthorizationBuilder().SetFallbackPolicy(
             new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
     }
 
-    /// <summary>Fly's client IP header, else the socket address.</summary>
+    /// <summary>Fly's client IP header (only when TrustFlyClientIp is on, i.e. behind Fly's proxy), else the socket address.</summary>
     public static string? ClientIp(this HttpContext ctx) =>
-        ctx.Request.Headers["Fly-Client-IP"].FirstOrDefault() ?? ctx.Connection.RemoteIpAddress?.ToString();
+        (ctx.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("TrustFlyClientIp")
+            ? ctx.Request.Headers["Fly-Client-IP"].FirstOrDefault() : null)
+        ?? ctx.Connection.RemoteIpAddress?.ToString();
 }

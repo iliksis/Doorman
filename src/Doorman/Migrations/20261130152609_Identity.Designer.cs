@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Doorman.Migrations
 {
     [DbContext(typeof(DoormanDbContext))]
-    [Migration("20261130152235_Identity")]
+    [Migration("20261130152609_Identity")]
     partial class Identity
     {
         /// <inheritdoc />
@@ -150,6 +150,8 @@ namespace Doorman.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("UserId");
+
                     b.ToTable("UserSessions");
                 });
 
@@ -232,6 +234,15 @@ namespace Doorman.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("Doorman.Identity.UserSession", b =>
+                {
+                    b.HasOne("Doorman.Identity.DoormanUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<string>", b =>

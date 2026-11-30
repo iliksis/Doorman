@@ -152,6 +152,17 @@ public class SignInTests : IClassFixture<DoormanFactory>
     }
 
     [Fact]
+    public async Task User_deactivated_after_sign_in_loses_the_session()
+    {
+        var name = await AddUser();
+        var c = await SignedIn(name);
+        Assert.Equal(HttpStatusCode.OK, await HomeStatus(c));
+        await Db(async db => await db.Users.Where(u => u.UserName == name)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.IsDeactivated, true)));
+        Assert.Equal(HttpStatusCode.Redirect, await HomeStatus(c));
+    }
+
+    [Fact]
     public async Task Last_seen_is_written_only_when_older_than_five_minutes()
     {
         var name = await AddUser();

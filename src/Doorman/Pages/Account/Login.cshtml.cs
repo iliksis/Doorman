@@ -11,7 +11,7 @@ namespace Doorman.Pages.Account;
 
 [AllowAnonymous]
 public class LoginModel(UserManager<DoormanUser> users, SignInManager<DoormanUser> signIn,
-    SessionService sessions, AuditWriter audit) : PageModel
+    SessionService sessions, AuditWriter audit, IPasswordHasher<DoormanUser> hasher) : PageModel
 {
     [BindProperty] public string Username { get; set; } = "";
     [BindProperty] public string Password { get; set; } = "";
@@ -24,12 +24,14 @@ public class LoginModel(UserManager<DoormanUser> users, SignInManager<DoormanUse
         var user = await users.FindByNameAsync(Username);
         if (user is null)
         {
+            Burn();
             // Unknown username: record "unknown user" without the typed text.
             await audit.WriteAsync("login.failed", ip: ip, details: new { reason = "unknown user" });
             return Fail();
         }
         if (user.IsDeactivated)
         {
+            Burn();
             await audit.WriteAsync("login.failed", user.Id, ip: ip, details: new { reason = "deactivated" });
             return Fail();
         }
@@ -41,13 +43,18 @@ public class LoginModel(UserManager<DoormanUser> users, SignInManager<DoormanUse
             return Fail();
         }
 
-        var session = await sessions.CreateAsync(user.Id, ip, Request.Headers.UserAgent.ToString());
+        var session = await sessions.CreateAsync(user.Id, ip, Truncate(Request.Headers.UserAgent.ToString(), 256));
         var principal = await signIn.CreateUserPrincipalAsync(user);
         ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(AuthSetup.SessionClaim, session.Id));
         await HttpContext.SignInAsync(AuthSetup.Scheme, principal, new AuthenticationProperties { IsPersistent = true });
         await audit.WriteAsync("login.succeeded", user.Id, ip: ip);
         return LocalRedirect(Url.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/");
     }
+
+    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
+
+    // Same hashing cost as a real attempt, so response time doesn't reveal which usernames exist.
+    private void Burn() => hasher.HashPassword(new DoormanUser(), Password);
 
     private PageResult Fail()
     {

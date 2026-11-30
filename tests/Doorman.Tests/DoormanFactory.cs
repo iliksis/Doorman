@@ -16,7 +16,7 @@ public sealed class DoormanFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.ConfigureAppConfiguration((_, c) =>
-            c.AddInMemoryCollection(new Dictionary<string, string?> { ["Database:Path"] = DbPath }));
+            c.AddInMemoryCollection(new Dictionary<string, string?> { ["Database:Path"] = DbPath, ["TrustFlyClientIp"] = "true" }));
         builder.ConfigureServices(s => s.AddSingleton<TimeProvider>(Time));
     }
 
