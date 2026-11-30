@@ -7,7 +7,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRazorPages();
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddDbContext<DoormanDbContext>(o =>
+builder.Services.AddDbContextFactory<DoormanDbContext>(o =>
     o.UseSqlite($"Data Source={builder.Configuration["Database:Path"] ?? "auth.db"}"));
 builder.Services.AddScoped<AuditWriter>();
 builder.Services.AddDataProtection().PersistKeysToDbContext<DoormanDbContext>();
