@@ -1,3 +1,4 @@
+using Doorman;
 using Doorman.Audit;
 using Doorman.Data;
 using Doorman.Identity;
@@ -29,6 +30,9 @@ using (var scope = app.Services.CreateScope())
     db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
 }
 
+// Host flags (e.g. from the test factory) start with "-"; anything else is a CLI command.
+if (args is [var first, ..] && !first.StartsWith('-')) return await Cli.RunAsync(app.Services, args, Console.Out);
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error");
@@ -41,6 +45,7 @@ app.MapStaticAssets().AllowAnonymous();
 app.MapRazorPages().WithStaticAssets();
 
 app.Run();
+return 0;
 
 public partial class Program
 {
