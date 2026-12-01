@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Doorman\Doorman.csproj" />
+    <ProjectReference Include="..\..\packages\dotnet\Doorman.Sdk.AspNetCore\Doorman.Sdk.AspNetCore.csproj" />
   </ItemGroup>
 
 </Project>

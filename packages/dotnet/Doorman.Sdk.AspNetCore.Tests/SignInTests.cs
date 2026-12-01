@@ -3,12 +3,15 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Web;
 using Doorman.Sdk.AspNetCore;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -247,6 +250,7 @@ public class SignInTests : IAsyncLifetime
         Assert.Equal("doorman.test", loc.Host);
         Assert.Equal("workboard", q["client_id"]);
         Assert.Equal("S256", q["code_challenge_method"]);
+        Assert.Equal(OpenIdConnectResponseMode.Query, _app.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get("Doorman").ResponseMode);
         Assert.Equal("openid profile offline_access", q["scope"]);
         Assert.Equal("http://localhost/auth/callback", q["redirect_uri"]);
     }
