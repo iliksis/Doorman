@@ -188,4 +188,29 @@ describe('sign-out', () => {
     await t.sdk.callback(cb((await startLogin(t)).state, '&error=server_error'));
     expect(t.store.rows.size).toBe(0);
   });
+
+  it('still clears the session and cookie when Doorman cannot be reached', async () => {
+    const t = setup();
+    const r = await t.sdk.callback(cb((await startLogin(t)).state));
+    if (r.kind !== 'signed-in') throw new Error(r.kind);
+    const cookie = r.response.headers.get('set-cookie')!.split(';')[0]!;
+    const down = createDoormanSdk({
+      issuer, clientId: 'app', clientSecret: 'secret', redirectUri: 'https://app.test/auth/callback',
+      postLogoutRedirectUri: 'https://app.test/bye', store: t.store, onUser: async () => ({ id: 1 }),
+      fetch: async () => { throw new Error('down'); },
+    });
+    const res = await down.logout(post(cookie));
+    expect(res.headers.get('location')).toBe('https://app.test/bye');
+    expect(res.headers.get('set-cookie')).toContain('Max-Age=0');
+    expect(t.store.rows.size).toBe(0);
+  });
+
+  it('treats a corrupt session row as signed out', async () => {
+    const t = setup();
+    const { createHash } = await import('node:crypto');
+    t.store.rows.set(createHash('sha256').update('abc').digest('base64url'), 'not json');
+    const res = await t.sdk.logout(post('doorman_session=abc'));
+    expect(res.headers.get('location')).toBe('https://app.test/bye');
+    expect(t.store.rows.size).toBe(0);
+  });
 });

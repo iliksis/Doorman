@@ -153,12 +153,17 @@ export function createDoormanSdk(config: DoormanConfig) {
       const fallback = config.postLogoutRedirectUri ?? '/';
       if (!raw) return redirect(fallback, clearCookie);
       await store.delete(keyOf(cookie!));
-      const { idToken } = JSON.parse(raw) as AppSession;
-      const end = client.buildEndSessionUrl(await oidc(), {
-        ...(idToken && { id_token_hint: idToken }),
-        ...(config.postLogoutRedirectUri && { post_logout_redirect_uri: config.postLogoutRedirectUri }),
-      });
-      return redirect(end.href, clearCookie);
+      // A broken row or an unreachable Doorman must not leave the user stuck signed in: the App session is gone either way.
+      try {
+        const { idToken } = JSON.parse(raw) as AppSession;
+        const end = client.buildEndSessionUrl(await oidc(), {
+          ...(idToken && { id_token_hint: idToken }),
+          ...(config.postLogoutRedirectUri && { post_logout_redirect_uri: config.postLogoutRedirectUri }),
+        });
+        return redirect(end.href, clearCookie);
+      } catch {
+        return redirect(fallback, clearCookie);
+      }
     },
 
     // shortcut: no token refresh yet (separate ticket); an expired access token is still served.
