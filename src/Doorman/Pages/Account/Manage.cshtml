@@ -47,8 +47,8 @@
         {
             <div class="acct-sess">
                 <span class="acct-ua">
-                    <b title="@s.UserAgent">@s.UserAgent</b>
-                    <small>@s.Ip · angemeldet @s.Created.ToString("u") · zuletzt aktiv @s.LastSeen.ToString("u")</small>
+                    <b title="@s.UserAgent">@ManageModel.Device(s.UserAgent)</b>
+                    <small><span class="acct-ip">@s.Ip</span> · angemeldet @s.Created.ToString("dd.MM.yyyy HH:mm") · zuletzt aktiv @s.LastSeen.ToString("dd.MM.yyyy HH:mm") UTC</small>
                 </span>
                 @if (s.Id == Model.CurrentSessionId) { <span class="acct-cur">Diese Sitzung</span> }
                 else
