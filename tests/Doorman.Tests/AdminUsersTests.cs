@@ -87,6 +87,17 @@ public class AdminUsersTests : IClassFixture<DoormanFactory>
     }
 
     [Fact]
+    public async Task Deactivating_a_user_ends_their_Sessions()
+    {
+        var admin = await NewUser(true);
+        var other = await NewUser(false);
+        var theirs = await SignIn(other);
+        Assert.Equal(HttpStatusCode.OK, (await theirs.GetAsync("/account")).StatusCode);
+        await Post(await SignIn(admin), "/admin/users", "Deactivate", new() { ["id"] = other, ["deactivated"] = "true" });
+        Assert.NotEqual(HttpStatusCode.OK, (await theirs.GetAsync("/account")).StatusCode);
+    }
+
+    [Fact]
     public async Task Admin_changes_IsAdmin()
     {
         var admin = await NewUser(true);

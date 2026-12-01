@@ -5,7 +5,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Doorman.Identity;
 
 /// <summary>Admin actions on users. <c>actorId</c> is the Admin, recorded in the audit details.</summary>
-public class UserAdminService(DoormanDbContext db, AuditWriter audit, SessionService sessions, ResetLinkService links)
+public class UserAdminService(DoormanDbContext db, AuditWriter audit, SessionService sessions, ResetLinkService links,
+    OpenIddict.Abstractions.IOpenIddictTokenManager tokens, OpenIddict.Abstractions.IOpenIddictAuthorizationManager authorizations)
 {
     public async Task SetDeactivatedAsync(string userId, bool deactivated, string actorId)
     {
@@ -14,7 +15,12 @@ public class UserAdminService(DoormanDbContext db, AuditWriter audit, SessionSer
         if (deactivated) await EnsureNotLastAdminAsync(user);
         user.IsDeactivated = deactivated;
         await db.SaveChangesAsync();
-        if (deactivated) await sessions.RevokeAllAsync(userId);
+        if (deactivated)
+        {
+            await sessions.RevokeAllAsync(userId);
+            await tokens.RevokeBySubjectAsync(userId);
+            await authorizations.RevokeBySubjectAsync(userId);
+        }
         await audit.WriteAsync(deactivated ? "user.deactivated" : "user.reactivated", userId, details: new { actorId });
     }
 
