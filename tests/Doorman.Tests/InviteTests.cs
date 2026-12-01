@@ -15,7 +15,13 @@ public class InviteTests : IClassFixture<DoormanFactory>
     private readonly DoormanFactory _f;
     public InviteTests(DoormanFactory f) => _f = f;
 
-    private HttpClient NewClient() => _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+    // A distinct client IP per client keeps the per-IP rate limit on /register (spec §8) out of these tests.
+    private HttpClient NewClient()
+    {
+        var c = _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        c.DefaultRequestHeaders.Add("Fly-Client-IP", $"10.{Random.Shared.Next(256)}.{Random.Shared.Next(256)}.{Random.Shared.Next(1, 255)}");
+        return c;
+    }
     private static string Unique() => "u" + Guid.NewGuid().ToString("N")[..8];
 
     private static async Task<HttpResponseMessage> Post(HttpClient c, string url, Dictionary<string, string> form, string formPage)
