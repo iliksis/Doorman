@@ -154,3 +154,24 @@ body { margin-bottom: 0; }
 .users-kb { border: 0; background: none; width: 34px; height: 34px; border-radius: 8px; font-size: 18px; line-height: 1; color: var(--muted); }
 .users-kb:hover { background: #f6ecdf; }
 .users-empty { margin: 0; padding: 24px; color: var(--muted); }
+
+/* ---- Admin apps: guided create ---- */
+.wiz { max-width: 560px; margin: 0 auto 8px; padding: 20px; background: #fffdf9; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
+.wiz fieldset { border: 0; padding: 0; margin: 0; }
+.wiz fieldset[hidden] { display: none; }
+.wiz h2 { font-size: 17px; }
+.wiz-dots { display: none; gap: 6px; margin-bottom: 18px; }
+.wiz-js .wiz-dots { display: flex; }
+.wiz-dots i { height: 4px; flex: 1; border-radius: 2px; background: var(--line); transition: background-color 150ms ease-out; }
+.wiz-dots i.on { background: var(--sb); }
+.wiz-nav { display: flex; gap: 8px; }
+.wiz .form-control:focus { border-color: var(--brass); box-shadow: 0 0 0 2px var(--brass); }
+.wiz .btn-primary { --bs-btn-bg: #6e2530; --bs-btn-border-color: #6e2530; --bs-btn-hover-bg: #7d2b38; --bs-btn-hover-border-color: #7d2b38; --bs-btn-active-bg: #5c1e28; --bs-btn-active-border-color: #5c1e28; font-weight: 600; }
+.wiz-types { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.wiz-opt { display: block; padding: 14px; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; transition: box-shadow 150ms ease-out, background-color 150ms ease-out; }
+.wiz-opt small { display: block; color: var(--muted); }
+.wiz-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.wiz-opt:has(input:checked) { box-shadow: inset 0 0 0 2px var(--sb); background: #fdf6ee; }
+.wiz-opt:has(input:focus-visible) { outline: 2px solid var(--brass); outline-offset: 2px; }
+.wiz-done { max-width: 560px; margin: 0 auto 14px; padding: 14px 16px; border-radius: 12px; background: #fff8e6; box-shadow: inset 0 0 0 1px var(--brass); }
+.wiz-done code { display: block; margin: 8px 0; padding: 8px 10px; background: #fff; border-radius: 8px; color: #2a1517; overflow-wrap: anywhere; }
