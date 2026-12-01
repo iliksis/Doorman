@@ -247,6 +247,7 @@ public class SignInTests : IAsyncLifetime
         Assert.Equal("doorman.test", loc.Host);
         Assert.Equal("workboard", q["client_id"]);
         Assert.Equal("S256", q["code_challenge_method"]);
+        Assert.NotEqual("form_post", q["response_mode"]);
         Assert.Equal("openid profile offline_access", q["scope"]);
         Assert.Equal("http://localhost/auth/callback", q["redirect_uri"]);
     }

@@ -97,6 +97,7 @@ public static class DoormanSdkExtensions
                 o.ClientId = s.ClientId;
                 o.ClientSecret = s.ClientSecret;
                 o.ResponseType = OpenIdConnectResponseType.Code;
+                o.ResponseMode = OpenIdConnectResponseMode.Query; // form_post is a cross-site POST that drops the Lax correlation cookie
                 o.UsePkce = true;
                 o.SaveTokens = true; // lands in the server-side ticket, never in the cookie
                 o.MapInboundClaims = false;
@@ -109,6 +110,7 @@ public static class DoormanSdkExtensions
                 o.Backchannel = http.CreateClient(s.HttpClientName);
                 o.TimeProvider = time;
                 o.NonceCookie.SameSite = o.CorrelationCookie.SameSite = SameSiteMode.Lax;
+                o.NonceCookie.SecurePolicy = o.CorrelationCookie.SecurePolicy = s.SecureCookies ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
                 o.Events.OnTokenValidated = async ctx =>
                 {
                     var p = ctx.Principal!;
