@@ -2,6 +2,10 @@
   <Folder Name="/src/">
     <Project Path="src/Doorman/Doorman.csproj" />
   </Folder>
+  <Folder Name="/packages/">
+    <Project Path="packages/dotnet/Doorman.Sdk.AspNetCore/Doorman.Sdk.AspNetCore.csproj" />
+    <Project Path="packages/dotnet/Doorman.Sdk.AspNetCore.Tests/Doorman.Sdk.AspNetCore.Tests.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Doorman.Tests/Doorman.Tests.csproj" />
   </Folder>

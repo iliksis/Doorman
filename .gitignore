@@ -488,3 +488,6 @@ $RECYCLE.BIN/
 
 # Claude Code local files
 .claude/
+
+# SDK sources live under packages/
+!/packages/dotnet/
