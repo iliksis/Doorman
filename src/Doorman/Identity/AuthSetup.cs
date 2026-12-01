@@ -11,6 +11,7 @@ public static class AuthSetup
 {
     public const string Scheme = "Doorman.Session";
     public const string SessionClaim = "sid";
+    public const string AdminPolicy = "Admin";
 
     public static void AddDoormanAuth(this IServiceCollection services)
     {
@@ -32,6 +33,7 @@ public static class AuthSetup
             o.LoginPath = "/login";
             o.ExpireTimeSpan = SessionService.MaxAge; // hard cap; the server-side Session enforces the rest
             o.SlidingExpiration = false;
+            o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
             o.Events.OnValidatePrincipal = async ctx =>
             {
                 var sid = ctx.Principal?.FindFirst(SessionClaim)?.Value;
@@ -52,8 +54,10 @@ public static class AuthSetup
                 o.Cookie.SecurePolicy = e.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always);
 
         services.AddScoped<SessionService>();
-        services.AddAuthorizationBuilder().SetFallbackPolicy(
-            new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        services.AddScoped<IAuthorizationHandler, AdminHandler>();
+        services.AddAuthorizationBuilder()
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+            .AddPolicy(AdminPolicy, p => p.RequireAuthenticatedUser().AddRequirements(new AdminRequirement()));
     }
 
     /// <summary>Fly's client IP header (only when TrustFlyClientIp is on, i.e. behind Fly's proxy), else the socket address.</summary>
