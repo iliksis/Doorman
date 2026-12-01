@@ -111,3 +111,8 @@ describe('doorman tanstack adapter', () => {
     expect(response.headers.get('set-cookie')).toContain('Max-Age=0');
   });
 });
+
+it('matches auth routes with a trailing slash', async () => {
+  const t = setup();
+  expect((await t.auth(req('/auth/callback/?state=nope'))).status).toBe(400);
+});

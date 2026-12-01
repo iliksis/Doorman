@@ -1,4 +1,4 @@
-import { createMiddleware } from '@tanstack/react-start';
+import { createMiddleware } from '@tanstack/start-client-core';
 import type { createDoormanSdk, SessionUser } from '@iliksis/doorman-sdk';
 
 type Sdk = ReturnType<typeof createDoormanSdk>;
@@ -7,6 +7,9 @@ export interface DoormanOptions {
   /** Default `/auth/login`, `/auth/callback`, `/auth/logout`. */
   routes?: { login?: string; callback?: string; logout?: string };
 }
+
+/** Pathname without a trailing slash. */
+const pathOf = (r: Request) => new URL(r.url).pathname.replace(/(.)\/$/, '$1');
 
 const paths = (o: DoormanOptions) => ({
   login: o.routes?.login ?? '/auth/login',
@@ -19,7 +22,7 @@ export function doormanAuthHandler(sdk: Sdk, options: DoormanOptions = {}) {
   const p = paths(options);
   const { deniedPath } = sdk;
   return async ({ request }: { request: Request }): Promise<Response> => {
-    const path = new URL(request.url).pathname;
+    const path = pathOf(request);
     if (path === p.login && request.method === 'GET') return sdk.login(request);
     if (path === p.callback && request.method === 'GET') {
       const result = await sdk.callback(request);
@@ -37,7 +40,7 @@ export function doormanAuthHandler(sdk: Sdk, options: DoormanOptions = {}) {
 export function doormanMiddleware(sdk: Sdk, options: DoormanOptions = {}) {
   const auth = new Set(Object.values(paths(options)));
   return createMiddleware({ type: 'request' }).server(async ({ request, next }) => {
-    if (auth.has(new URL(request.url).pathname)) return next({ context: { doorman: null as SessionUser | null } });
+    if (auth.has(pathOf(request))) return next({ context: { doorman: null as SessionUser | null } });
     const resolved = await sdk.resolveSession(request);
     if (resolved.status === 'unavailable') return new Response(null, { status: 503 });
     if (resolved.status === 'ok') return next({ context: { doorman: resolved.user as SessionUser | null } });

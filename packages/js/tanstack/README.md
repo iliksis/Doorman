@@ -1,6 +1,6 @@
 # @iliksis/doorman-sdk-tanstack-start
 
-TanStack Start adapter for the Doorman SDK. API names confirmed against `@tanstack/react-start` 1.170:
+TanStack Start adapter for the Doorman SDK. API names confirmed against `@tanstack/start-client-core` 1.170 (re-exported by `@tanstack/react-start` and the Solid package; not tested in a running Start app):
 
 - `createMiddleware({ type: 'request' }).server(...)` for the request middleware.
 - `createFileRoute(...)({ server: { handlers: { GET, POST } } })` for the catch-all server route.
@@ -19,3 +19,4 @@ export const startInstance = createStart(() => ({ requestMiddleware: [doormanMid
 
 Server routes and loaders then read `context.doorman`: the user (`sub`, `name`, `roles`, `localUserId`) or `null`.
 The middleware answers 503 when Doorman is unavailable. Pass `{ routes: { login, callback, logout } }` to both to change the paths.
+On the auth paths the middleware skips session resolution, so `context.doorman` is `null` there.
