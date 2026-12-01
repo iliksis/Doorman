@@ -34,6 +34,8 @@ Spec §3, §10 and §11 say why; this says how. Commands use `flyctl` (`fly`). T
 fly ssh console --app doorman -C "dotnet /app/Doorman.dll create-admin <username>"
 ```
 
+**Not implemented yet:** the CLI verbs (spec §4) don't exist in `Program.cs`, so this step is blocked until they land.
+
 It creates a user with `IsAdmin`, prints a link for setting the password, and writes an audit event. `reset-link <username>` works the same way for any user.
 
 ## 3. Key rotation (signing and encryption certificates)
