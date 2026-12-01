@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using Doorman.Data;
 using Doorman.Identity;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -21,10 +20,11 @@ public class IndexModel(IOpenIddictApplicationManager apps, GrantService grants)
 
     public async Task<IActionResult> OnPostAsync(string? clientId, string? displayName, string? redirectUris, bool confidential)
     {
+        Response.Headers.CacheControl = "no-store"; // the response may carry the client secret
         try
         {
             var uris = (redirectUris ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            NewSecret = await grants.CreateAppAsync(clientId?.Trim() ?? "", displayName ?? "", uris, confidential, User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            NewSecret = await grants.CreateAppAsync(clientId?.Trim() ?? "", displayName ?? "", uris, confidential, User.FindFirstValue(ClaimTypes.NameIdentifier)!, HttpContext.ClientIp());
             CreatedApp = clientId!.Trim();
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException) { Error = e.Message; }

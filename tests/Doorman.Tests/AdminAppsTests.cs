@@ -57,6 +57,57 @@ public class AdminAppsTests : IClassFixture<DoormanFactory>
         Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/admin/apps")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/admin/apps/whatever")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAsync("/admin/apps", Form("x", ("clientId", "evil")))).StatusCode);
+        foreach (var h in new[] { "Renew", "AddRole", "DeleteRole", "Delete" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAsync($"/admin/apps/any?handler={h}", Form("x", ("name", "R")))).StatusCode);
+        var anon = _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.Redirect, (await anon.GetAsync("/admin/apps")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/cb")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("http://evil.example/cb")]
+    [InlineData("https://app.example/cb#frag")]
+    public async Task Bad_redirect_uris_are_rejected_not_500(string uri)
+    {
+        var (c, _) = await SignedInAs(true);
+        var r = await c.PostAsync("/admin/apps", Form(await Token(c, "/admin/apps"), ("clientId", "uri-app"), ("redirectUris", uri)));
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Contains("not an absolute https URI", await r.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Awkward_client_ids_and_missing_redirect_uris_are_rejected_and_loopback_http_is_allowed()
+    {
+        var (c, _) = await SignedInAs(true);
+        var t = await Token(c, "/admin/apps");
+        Assert.Contains("Client ID must be", await (await c.PostAsync("/admin/apps", Form(t, ("clientId", "a/b"), ("redirectUris", "https://x/cb")))).Content.ReadAsStringAsync());
+        Assert.Contains("At least one redirect URI", await (await c.PostAsync("/admin/apps", Form(t, ("clientId", "no-uri"), ("redirectUris", "")))).Content.ReadAsStringAsync());
+        var ok = await c.PostAsync("/admin/apps", Form(t, ("clientId", "local-app"), ("redirectUris", "http://localhost:5000/cb")));
+        Assert.Contains("created", await ok.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Secret_responses_are_no_store_audited_with_ip_and_never_audit_the_secret()
+    {
+        var (c, _) = await SignedInAs(true);
+        c.DefaultRequestHeaders.Add("Fly-Client-IP", "203.0.113.7"); // TrustFlyClientIp is on in the test host
+        var r = await c.PostAsync("/admin/apps", Form(await Token(c, "/admin/apps"), ("clientId", "audit-app"), ("redirectUris", "https://x/cb"), ("confidential", "true")));
+        Assert.Contains("no-store", r.Headers.CacheControl?.ToString());
+        var secret = Secret(await r.Content.ReadAsStringAsync());
+        using var scope = _f.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
+        var ev = await db.AuditEvents.SingleAsync(e => e.EventType == "app.created" && e.AppId == "audit-app");
+        Assert.Equal("203.0.113.7", ev.Ip);
+        Assert.DoesNotContain(secret, ev.Details ?? "");
+    }
+
+    [Fact]
+    public async Task Renew_on_a_public_client_is_refused()
+    {
+        var (c, _) = await SignedInAs(true);
+        await CreateApp(c, "pub-renew", confidential: false);
+        Assert.Contains("Public clients have no secret", await Post(c, "Renew", "pub-renew"));
     }
 
     [Fact]
@@ -81,7 +132,7 @@ public class AdminAppsTests : IClassFixture<DoormanFactory>
         Assert.Contains("Public client: no secret", html);
         Assert.Contains("already exists", await CreateApp(c, "pub-app"));
         var r = await c.PostAsync("/admin/apps", Form(await Token(c, "/admin/apps"), ("clientId", "bad-app"), ("redirectUris", "not a uri")));
-        Assert.Contains("not an absolute URI", await r.Content.ReadAsStringAsync());
+        Assert.Contains("not an absolute https URI", await r.Content.ReadAsStringAsync());
     }
 
     [Fact]
@@ -103,7 +154,7 @@ public class AdminAppsTests : IClassFixture<DoormanFactory>
     {
         var (c, uid) = await SignedInAs(true);
         await CreateApp(c, "role-app");
-        Assert.Contains("EDITOR", await Post(c, "AddRole", "role-app", ("name", "EDITOR")));
+        Assert.Contains("<li>EDITOR", await Post(c, "AddRole", "role-app", ("name", "EDITOR")));
         Assert.Contains("already exists", await Post(c, "AddRole", "role-app", ("name", "EDITOR")));
         using (var scope = _f.Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<GrantService>().SetGrantAsync(uid, "role-app", "EDITOR", "test");
