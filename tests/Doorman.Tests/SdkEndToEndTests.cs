@@ -54,7 +54,8 @@ public sealed class SdkEndToEndTests : IAsyncLifetime
         _app.UseAuthorization();
         _app.MapDoormanSdk();
         await _app.StartAsync();
-        _appUrl = _app.Urls.First().TrimEnd('/');
+        // 'localhost' vs Doorman's 127.0.0.1: different cookie hosts, as in production.
+        _appUrl = "http://localhost:" + new Uri(_app.Urls.First()).Port;
 
         using var scope = _f.Services.CreateScope();
         var grants = scope.ServiceProvider.GetRequiredService<GrantService>();
@@ -73,8 +74,8 @@ public sealed class SdkEndToEndTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        _browser.Dispose();
-        await _app.DisposeAsync();
+        _browser?.Dispose();
+        if (_app is not null) await _app.DisposeAsync();
         _f.Dispose();
     }
 
