@@ -11,6 +11,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet test packages/dotnet/Doorman.Sdk.AspNetCore.Tests --configuration Release
+      - run: dotnet test tests/Doorman.Tests --configuration Release --filter-class "*SdkEndToEnd*"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -30,8 +31,13 @@ jobs:
       packages: write
     env:
       TAG: ${{ github.ref_name }}
+      PKGS: core sveltekit tanstack # core first: the adapters depend on it; keep in step with workspaces
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tag must be on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$TAG is not on main"; exit 1; }
       - name: Version from tag
         run: |
           VERSION="${TAG#sdk-v}"
@@ -44,7 +50,7 @@ jobs:
       - run: >
           dotnet nuget push "nupkg/*.nupkg"
           --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
-          --api-key "${{ secrets.GITHUB_TOKEN }}"
+          --api-key "${{ secrets.GITHUB_TOKEN }}" --skip-duplicate
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -58,7 +64,7 @@ jobs:
       - name: Stamp lockstep version (after ci: the lockfile still says 0.1.0)
         working-directory: packages/js
         run: |
-          for f in core sveltekit tanstack; do
+          for f in $PKGS; do
             node -e '
               const fs = require("fs"), p = process.argv[1] + "/package.json", j = JSON.parse(fs.readFileSync(p));
               j.version = process.env.VERSION;
@@ -73,4 +79,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           DIST_TAG=latest; [[ "$VERSION" == *-* ]] && DIST_TAG=next
-          for f in core sveltekit tanstack; do npm publish "./$f" --tag "$DIST_TAG"; done
+          for f in $PKGS; do
+            # skip versions a previous (partial) run already published
+            npm view "$(node -p "require('./$f/package.json').name")@$VERSION" version >/dev/null 2>&1 || npm publish "./$f" --tag "$DIST_TAG"
+          done
