@@ -85,12 +85,12 @@ export function createDoormanSdk(config: DoormanConfig) {
     request.headers.get('cookie')?.split(';').map(p => p.trim().split(/=(.*)/s))
       .find(([n]) => n === cookieName)?.[1];
 
-  const refreshing = new Map<string, Promise<ResolveResult>>();
+  const refreshing = new Map<string, Promise<SessionUser | 'anonymous' | 'unavailable'>>();
 
-  async function refresh(key: string, session: AppSession): Promise<ResolveResult> {
+  async function refresh(key: string, session: AppSession) {
     if (!session.refreshToken) {
       await store.delete(key);
-      return { status: 'anonymous', clearCookie: '' };
+      return 'anonymous' as const;
     }
     let tokens: client.TokenEndpointResponse & client.TokenEndpointResponseHelpers;
     try {
@@ -98,11 +98,11 @@ export function createDoormanSdk(config: DoormanConfig) {
     } catch (e) {
       if (e instanceof client.ResponseBodyError && e.error === 'invalid_grant') {
         await store.delete(key);
-        return { status: 'anonymous', clearCookie: '' };
+        return 'anonymous' as const;
       }
       if (e instanceof client.ResponseBodyError && e.error === 'invalid_client')
         console.error('Doorman SDK: refresh rejected with invalid_client; check the client secret.');
-      return { status: 'unavailable' }; // never log the cause: it can echo token material
+      return 'unavailable' as const; // never log the cause: it can echo token material
     }
     const expiresAt = new Date(now().getTime() + SESSION_MS);
     const next: AppSession = {
@@ -120,7 +120,7 @@ export function createDoormanSdk(config: DoormanConfig) {
       next.user = { ...user, localUserId: (await config.onUser(user)).id };
       await store.put(key, JSON.stringify(next), expiresAt);
     }
-    return { status: 'ok', user: next.user };
+    return next.user;
   }
 
   return {
@@ -207,7 +207,8 @@ export function createDoormanSdk(config: DoormanConfig) {
         refreshing.set(key, flight);
       }
       const outcome = await flight;
-      return outcome.status === 'anonymous' ? { status: 'anonymous', clearCookie } : outcome;
+      if (outcome === 'anonymous') return { status: 'anonymous', clearCookie };
+      return outcome === 'unavailable' ? { status: 'unavailable' } : { status: 'ok', user: outcome };
     },
   };
 }
