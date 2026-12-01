@@ -119,4 +119,37 @@ public class ImportUsersTests : IClassFixture<DoormanFactory>
         Assert.Contains(user.Id, await File.ReadAllTextAsync(Path.Combine(dir, $"{app}-mapping.json")));
         Assert.Contains("Reset link", output); // still has no password
     }
+
+    [Fact]
+    public async Task Bad_records_become_conflicts_instead_of_crashing_or_half_importing()
+    {
+        var app = await NewApp("member");
+        var ok = "ok" + Guid.NewGuid().ToString("N")[..6];
+        var dead = "dead" + Guid.NewGuid().ToString("N")[..6];
+        using (var s = _f.Services.CreateScope())
+            Assert.True((await s.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>()
+                .CreateAsync(new DoormanUser { UserName = dead, IsDeactivated = true })).Succeeded);
+        var json = $$"""
+            [null, {"username":"x","role":"member"}, {"id":1,"username":"Jürgen K","role":"member"},
+             {"id":2,"username":"{{dead}}","role":"member"}, {"id":3,"username":"{{ok}}","role":"member"},
+             {"id":3,"username":"other","role":"member"}]
+            """;
+        foreach (var dry in new[] { true, false })
+        {
+            var (code, output, _) = await Cli(app, json, dry);
+            Assert.Equal(1, code);
+            Assert.Equal(5, output.Split("conflict").Length - 1);
+        }
+        Assert.True(await Db(d => d.Users.AnyAsync(u => u.UserName == ok)));
+        Assert.False(await Db(d => d.Users.AnyAsync(u => u.UserName == "Jürgen K")));
+        Assert.Equal(1, await Db(d => d.Grants.CountAsync(g => g.AppId == app)));
+    }
+
+    [Fact]
+    public async Task Non_array_export_fails_with_a_clear_message()
+    {
+        var app = await NewApp("member");
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Cli(app, "{}"));
+        Assert.Contains("JSON array", ex.Message);
+    }
 }
