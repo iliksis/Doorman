@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Doorman.Pages.Account;
 
-public class ManageModel(UserManager<DoormanUser> users, SessionService sessions, AuditWriter audit) : PageModel
+public class ManageModel(UserManager<DoormanUser> users, SignInManager<DoormanUser> signIn, SessionService sessions, AuditWriter audit) : PageModel
 {
     public List<UserSession> Sessions { get; private set; } = [];
     public string? CurrentSessionId => User.FindFirstValue(AuthSetup.SessionClaim);
@@ -21,11 +21,21 @@ public class ManageModel(UserManager<DoormanUser> users, SessionService sessions
     public async Task<IActionResult> OnPostPasswordAsync(string? currentPassword, string? newPassword)
     {
         var user = await users.FindByIdAsync(UserId);
-        var result = await users.ChangePasswordAsync(user!, currentPassword ?? "", newPassword ?? "");
+        if (user is null || CurrentSessionId is null) return Challenge();
+        // Same lockout counting as the login page, so a stolen cookie can't guess the current password.
+        var check = await signIn.CheckPasswordSignInAsync(user, currentPassword ?? "", lockoutOnFailure: true);
+        if (!check.Succeeded)
+        {
+            await audit.WriteAsync(check.IsLockedOut ? "login.lockout" : "password.change.failed", user.Id, ip: HttpContext.ClientIp());
+            Errors.Add(check.IsLockedOut ? "Konto vorübergehend gesperrt." : "Aktuelles Passwort ist falsch.");
+            Sessions = await sessions.LiveForUserAsync(UserId);
+            return Page();
+        }
+        var result = await users.ChangePasswordAsync(user, currentPassword!, newPassword ?? "");
         if (result.Succeeded)
         {
-            await sessions.RevokeOthersAsync(user!.Id, CurrentSessionId!);
-            await audit.WriteAsync("password.changed", user.Id, ip: HttpContext.ClientIp());
+            var ended = await sessions.RevokeOthersAsync(user.Id, CurrentSessionId);
+            await audit.WriteAsync("password.changed", user.Id, ip: HttpContext.ClientIp(), details: new { sessionsEnded = ended });
             Message = "Passwort geändert. Alle anderen Sitzungen wurden beendet.";
         }
         else Errors.AddRange(result.Errors.Select(e => e.Description));

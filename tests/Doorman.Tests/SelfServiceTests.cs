@@ -84,8 +84,15 @@ public class SelfServiceTests : IClassFixture<DoormanFactory>
         var sid = Ids(await b.GetStringAsync("/account"));
         Assert.NotEmpty(sid);
         // another user's session id is ignored
-        var foreign = Ids(await other.GetStringAsync("/account"));
-        Assert.Empty(foreign);
+        string foreign;
+        using (var sc = _f.Services.CreateScope())
+        {
+            var db = sc.ServiceProvider.GetRequiredService<DoormanDbContext>();
+            var uid = await db.Users.Where(u => u.UserName == name).Select(u => u.Id).SingleAsync();
+            foreign = await db.UserSessions.Where(x => x.UserId != uid).Select(x => x.Id).FirstAsync();
+        }
+        await Post(b, "/account?handler=Revoke", new() { ["id"] = foreign }, "/account");
+        Assert.Equal(HttpStatusCode.OK, await Status(other));
         var r = await Post(b, "/account?handler=Revoke", new() { ["id"] = sid }, "/account");
         Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
         Assert.Equal(HttpStatusCode.Redirect, await Status(a));
@@ -93,5 +100,16 @@ public class SelfServiceTests : IClassFixture<DoormanFactory>
         using var scope = _f.Services.CreateScope();
         Assert.Contains("session.revoked",
             await scope.ServiceProvider.GetRequiredService<DoormanDbContext>().AuditEvents.Select(e => e.EventType).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Repeated_wrong_current_password_locks_the_account()
+    {
+        var name = await AddUser();
+        var a = await SignIn(name);
+        for (var i = 0; i < 5; i++)
+            await Post(a, "/account?handler=Password", new() { ["CurrentPassword"] = "wrong password!!", ["NewPassword"] = "another long password" }, "/account");
+        var r = await Post(a, "/account?handler=Password", new() { ["CurrentPassword"] = Password, ["NewPassword"] = "another long password" }, "/account");
+        Assert.Contains("gesperrt", await r.Content.ReadAsStringAsync());
     }
 }
