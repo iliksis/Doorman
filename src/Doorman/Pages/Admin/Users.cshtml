@@ -1,24 +1,49 @@
 @page "/admin/users"
 @model Doorman.Pages.Admin.UsersModel
-@{ ViewData["Title"] = "Users"; }
+@{
+    ViewData["Title"] = "Users";
+    string Chip(string? f, string label, int n) =>
+        $"<a class=\"users-chip\" aria-pressed=\"{((Model.Filter ?? "") == (f ?? "")).ToString().ToLowerInvariant()}\" href=\"{Url.Page(null, new { q = Model.Q, filter = f })}\">{label} <b>{n}</b></a>";
+    var visible = Model.Visible.ToList();
+}
 <h1>Users</h1>
-@if (Model.Error is not null) { <div class="alert alert-danger">@Model.Error</div> }
-<table class="table table-sm align-middle">
-    <thead><tr><th>User</th><th>Admin</th><th>Status</th><th></th></tr></thead>
-    <tbody>
-    @foreach (var u in Model.Users)
+<p class="text-muted">Manage who can sign in and who administers Doorman.</p>
+@if (Model.Error is not null) { <div class="alert alert-danger" role="alert">@Model.Error</div> }
+
+<form method="get" class="users-tools">
+    <input type="hidden" name="filter" value="@Model.Filter" />
+    <input class="form-control" type="search" name="q" value="@Model.Q" placeholder="Search users" aria-label="Search users" />
+    <div class="users-chips">
+        @Html.Raw(Chip(null, "All", Model.Users.Count))
+        @Html.Raw(Chip("admin", "Admins", Model.Users.Count(u => u.IsAdmin)))
+        @Html.Raw(Chip("off", "Deactivated", Model.Users.Count(u => u.IsDeactivated)))
+    </div>
+</form>
+
+<div class="users-list">
+    @foreach (var u in visible)
     {
-        <tr>
-            <td><a asp-page="User" asp-route-id="@u.Id">@u.UserName</a></td>
-            <td>@(u.IsAdmin ? "Yes" : "")</td>
-            <td>@(u.IsDeactivated ? "Deactivated" : "Active")</td>
-            <td class="d-flex gap-2">
-                <form method="post" asp-page-handler="Admin"><input type="hidden" name="id" value="@u.Id" /><input type="hidden" name="isAdmin" value="@((!u.IsAdmin).ToString().ToLowerInvariant())" />
-                    <button class="btn btn-sm btn-outline-secondary">@(u.IsAdmin ? "Remove Admin" : "Make Admin")</button></form>
-                <form method="post" asp-page-handler="Deactivate"><input type="hidden" name="id" value="@u.Id" /><input type="hidden" name="deactivated" value="@((!u.IsDeactivated).ToString().ToLowerInvariant())" />
-                    <button class="btn btn-sm btn-outline-secondary">@(u.IsDeactivated ? "Reactivate" : "Deactivate")</button></form>
-            </td>
-        </tr>
+        var name = u.UserName ?? "";
+        <div class="users-item">
+            <span class="users-av@(u.IsDeactivated ? " off" : "")">@name[..Math.Min(2, name.Length)].ToUpperInvariant()</span>
+            <span class="users-who">
+                <a class="users-name" asp-page="User" asp-route-id="@u.Id" title="@name">@name</a>
+                <small>
+                    @if (u.IsAdmin) { <span class="users-bg ad">Admin</span> }
+                    <span class="users-bg @(u.IsDeactivated ? "off" : "ok")">@(u.IsDeactivated ? "Deactivated" : "Active")</span>
+                </small>
+            </span>
+            <div class="dropdown">
+                <button type="button" class="users-kb" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for @name">⋯</button>
+                <div class="dropdown-menu dropdown-menu-end">
+                    <form method="post" asp-page-handler="Admin" asp-route-q="@Model.Q" asp-route-filter="@Model.Filter"><input type="hidden" name="id" value="@u.Id" /><input type="hidden" name="isAdmin" value="@((!u.IsAdmin).ToString().ToLowerInvariant())" />
+                        <button class="dropdown-item">@(u.IsAdmin ? "Remove Admin" : "Make Admin")</button></form>
+                    <form method="post" asp-page-handler="Deactivate" asp-route-q="@Model.Q" asp-route-filter="@Model.Filter"><input type="hidden" name="id" value="@u.Id" /><input type="hidden" name="deactivated" value="@((!u.IsDeactivated).ToString().ToLowerInvariant())" />
+                        <button class="dropdown-item@(u.IsDeactivated ? "" : " text-danger")">@(u.IsDeactivated ? "Reactivate" : "Deactivate")</button></form>
+                    <a class="dropdown-item" asp-page="User" asp-route-id="@u.Id">Details →</a>
+                </div>
+            </div>
+        </div>
     }
-    </tbody>
-</table>
+    @if (visible.Count == 0) { <p class="users-empty">No users match.</p> }
+</div>

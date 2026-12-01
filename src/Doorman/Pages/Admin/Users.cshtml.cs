@@ -13,6 +13,13 @@ public class UsersModel(DoormanDbContext db, UserAdminService admin) : PageModel
 {
     public List<DoormanUser> Users { get; private set; } = [];
     [TempData] public string? Error { get; set; }
+    [BindProperty(SupportsGet = true)] public string? Q { get; set; }
+    /// <summary>"admin", "off" or (default) everyone.</summary>
+    [BindProperty(SupportsGet = true)] public string? Filter { get; set; }
+
+    public IEnumerable<DoormanUser> Visible => Users.Where(u =>
+        (string.IsNullOrWhiteSpace(Q) || (u.UserName ?? "").Contains(Q.Trim(), StringComparison.OrdinalIgnoreCase))
+        && Filter switch { "admin" => u.IsAdmin, "off" => u.IsDeactivated, _ => true });
 
     private string ActorId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
@@ -25,6 +32,6 @@ public class UsersModel(DoormanDbContext db, UserAdminService admin) : PageModel
     {
         try { await action(); }
         catch (InvalidOperationException e) { Error = e.Message; }
-        return RedirectToPage();
+        return RedirectToPage(new { Q, Filter });
     }
 }
