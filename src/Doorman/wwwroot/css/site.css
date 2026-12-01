@@ -201,7 +201,7 @@ a.home-stat:hover { box-shadow: inset 0 0 0 1px var(--brass); color: var(--text)
 .audit-q .btn-primary { font-weight: 600; }
 .audit-hint { color: var(--muted); font-size: 12.5px; }
 .audit-hint code { background: #fff; padding: 1px 6px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); color: var(--sb); }
-.audit-log { font: 12.5px ui-monospace, Consolas, monospace; max-height: 70vh; overflow: auto; padding: 4px 0; background: #ffffff; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
+.audit-log { font: 12.5px ui-monospace, Consolas, monospace; max-height: calc(100vh - 260px); overflow: auto; padding: 4px 0; background: #ffffff; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
 .audit-row { display: flex; gap: 12px; align-items: center; height: 28px; padding: 0 16px 0 12px; border-left: 3px solid transparent; white-space: nowrap; }
 .audit-row:hover { background: #f4f4f5; }
 .audit-row.bad { border-left-color: #c4372e; background: #fdf5f4; }
@@ -209,12 +209,12 @@ a.home-stat:hover { box-shadow: inset 0 0 0 1px var(--brass); color: var(--text)
 .audit-row.ok { border-left-color: #3a9d5d; }
 .audit-row span { overflow: hidden; text-overflow: ellipsis; }
 .audit-row .t { flex: none; color: var(--muted); }
-.audit-row .e { flex: none; width: 170px; font-weight: 600; }
-.audit-row .w { flex: none; width: 130px; }
+.audit-row .e { flex: 0 1 170px; min-width: 0; font-weight: 600; }
+.audit-row .w { flex: 0 1 130px; min-width: 0; }
 .audit-row .a { flex: none; width: 80px; color: var(--muted); }
 .audit-row .ip { flex: none; width: 120px; color: var(--muted); }
 .audit-row .dd { flex: 1; min-width: 0; color: #777; }
-@media (max-width: 900px) { .audit-row .a, .audit-row .ip { display: none; } }
+@media (max-width: 1200px) { .audit-row .a, .audit-row .ip { display: none; } }
 
 /* ---- Admin invites ---- */
 .inv-head { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
