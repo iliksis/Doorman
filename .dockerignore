@@ -1,0 +1,7 @@
+**/bin
+**/obj
+.git
+.claude
+tests
+docs
+*.db*

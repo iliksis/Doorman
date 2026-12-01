@@ -1,0 +1,10 @@
+# Credentials come from the environment (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / BUCKET_NAME, set by `fly storage create`).
+dbs:
+  - path: /data/auth.db
+    restore-if-db-not-exists: true
+    replica:
+      type: s3
+      bucket: ${BUCKET_NAME}
+      path: auth.db
+      endpoint: https://fly.storage.tigris.dev
+      region: auto
