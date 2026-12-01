@@ -6,7 +6,6 @@ kill_timeout = 30 # seconds; lets Litestream finish its final sync
 
 [env]
   Database__Path = "/data/auth.db"
-  BaseUrl = "https://doorman.fly.dev"
   ASPNETCORE_URLS = "http://+:8080"
   ASPNETCORE_FORWARDEDHEADERS_ENABLED = "true" # Fly terminates TLS; without this the issuer is http://
 
