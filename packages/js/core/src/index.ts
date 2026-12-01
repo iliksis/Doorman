@@ -40,7 +40,7 @@ export type ResolveResult =
 interface PendingSignIn { verifier: string; nonce: string; returnTo: string; expiresAt: number }
 interface AppSession {
   accessToken: string; refreshToken?: string; idToken?: string;
-  issuedAt: number; expiresIn?: number; user: SessionUser;
+  issuedAt: number; expiresIn?: number; user: SessionUser; expiresAt: number;
 }
 
 const PENDING_MS = 10 * 60_000;
@@ -129,10 +129,11 @@ export function createDoormanSdk(config: DoormanConfig) {
       };
       const session: AppSession = {
         accessToken: tokens.access_token, refreshToken: tokens.refresh_token, idToken: tokens.id_token,
-        issuedAt: now().getTime(), expiresIn: tokens.expires_in, user: { ...user, localUserId: '' },
+        issuedAt: now().getTime(), expiresIn: tokens.expires_in, user: { ...user, localUserId: '' }, expiresAt: 0,
       };
       const cookie = random();
       const expiresAt = new Date(now().getTime() + SESSION_MS);
+      session.expiresAt = expiresAt.getTime();
       // Tokens are saved before the hook: a throwing hook must not lose a rotated refresh token.
       await store.put(keyOf(cookie), JSON.stringify(session), expiresAt);
       session.user.localUserId = (await config.onUser(user)).id;
@@ -150,7 +151,12 @@ export function createDoormanSdk(config: DoormanConfig) {
       const cookie = readCookie(request);
       const raw = cookie ? await store.get(keyOf(cookie)) : undefined;
       if (!raw) return { status: 'anonymous', clearCookie };
-      return { status: 'ok', user: (JSON.parse(raw) as AppSession).user };
+      const session = JSON.parse(raw) as AppSession;
+      if (now().getTime() >= session.expiresAt) {
+        await store.delete(keyOf(cookie!));
+        return { status: 'anonymous', clearCookie };
+      }
+      return { status: 'ok', user: session.user };
     },
   };
 }

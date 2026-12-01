@@ -83,6 +83,16 @@ describe('sign-in', () => {
     expect([...t.store.rows.keys()]).toContain(createHash('sha256').update(value).digest('base64url'));
   });
 
+  it('treats a session past 14 days as anonymous and deletes it', async () => {
+    const t = setup();
+    const r = await t.sdk.callback(cb((await startLogin(t)).state));
+    if (r.kind !== 'signed-in') throw new Error(r.kind);
+    const cookie = r.response.headers.get('set-cookie')!.split(';')[0];
+    t.advance(14 * 24 * 3600_000);
+    expect((await t.sdk.resolveSession(new Request('https://app.test/', { headers: { cookie } }))).status).toBe('anonymous');
+    expect(t.store.rows.size).toBe(0);
+  });
+
   it('is anonymous without a cookie or with an unknown one', async () => {
     const t = setup();
     expect((await t.sdk.resolveSession(new Request('https://app.test/'))).status).toBe('anonymous');
