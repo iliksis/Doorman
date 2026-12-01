@@ -46,6 +46,8 @@ public sealed class DoormanSdkOptions
     /// <summary>Called after sign-in; returns the App's local user id.</summary>
     public Func<DoormanUser, Task<string>> OnUser { get; set; } = null!;
     public string DeniedPath { get; set; } = "/auth/denied";
+    /// <summary>Optional; must be registered in Doorman. Where Doorman sends the browser after sign-out.</summary>
+    public string? PostLogoutRedirectUri { get; set; }
     public string CookieName { get; set; } = "doorman_session";
     public bool SecureCookies { get; set; } = true;
     /// <summary>Named HttpClient used for all calls to Doorman; override its handler in tests.</summary>
@@ -150,7 +152,19 @@ public static class DoormanSdkExtensions
                 ctx.Response.StatusCode = 503;
             }
         })
-        .UseAuthentication();
+        .UseAuthentication()
+        .Use((ctx, next) =>
+        {
+            // CSRF: SameSite=Lax plus a custom header on every cookie-authenticated write. Logout is checked even without a session.
+            var safe = HttpMethods.IsGet(ctx.Request.Method) || HttpMethods.IsHead(ctx.Request.Method) || HttpMethods.IsOptions(ctx.Request.Method);
+            if (!safe && (ctx.User.Identity?.IsAuthenticated == true || ctx.Request.Path == "/auth/logout")
+                && !ctx.Request.Headers.ContainsKey("X-Requested-With"))
+            {
+                ctx.Response.StatusCode = 403;
+                return Task.CompletedTask;
+            }
+            return next(ctx);
+        });
 
     public static IEndpointRouteBuilder MapDoormanSdk(this IEndpointRouteBuilder app)
     {
@@ -165,6 +179,26 @@ public static class DoormanSdkExtensions
                 roles = user.FindAll("roles").Select(c => c.Value).ToArray(),
             })
             : Results.Unauthorized());
+
+        app.MapPost("/auth/logout", async (HttpContext ctx, IOptions<DoormanSdkOptions> sdk, IOptionsMonitor<OpenIdConnectOptions> oidc) =>
+        {
+            var idToken = await ctx.GetTokenAsync(CookieAuthenticationDefaults.AuthenticationScheme, "id_token");
+            await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme); // deletes the App session row and the cookie
+            var after = sdk.Value.PostLogoutRedirectUri;
+            if (idToken is null) return Results.Ok(new { redirect = after ?? "/" });
+            // The App session is already gone; if Doorman can't give an end-session URL, still answer 200.
+            try
+            {
+                var config = await oidc.Get(OidcScheme).ConfigurationManager!.GetConfigurationAsync(ctx.RequestAborted);
+                if (!string.IsNullOrEmpty(config.EndSessionEndpoint))
+                    return Results.Ok(new { redirect = new OpenIdConnectMessage { IssuerAddress = config.EndSessionEndpoint, IdTokenHint = idToken, PostLogoutRedirectUri = after }.CreateLogoutRequestUrl() });
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Doorman.Sdk").LogWarning(e, "Doorman end-session URL unavailable");
+            }
+            return Results.Ok(new { redirect = after ?? "/" });
+        });
 
         return app;
     }

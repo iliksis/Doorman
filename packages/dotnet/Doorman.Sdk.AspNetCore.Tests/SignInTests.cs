@@ -24,6 +24,7 @@ sealed class FakeDoorman(FakeTimeProvider time) : HttpMessageHandler
     public string[] Roles = ["admin"];
     public string Name = "Ada";
     public bool RefreshWithIdToken = true;
+    public bool EndSession = true;
     public string Audience = "workboard";
     /// <summary>When set, refresh grants get this response instead of new tokens.</summary>
     public Func<HttpResponseMessage>? RefreshFailure;
@@ -40,7 +41,7 @@ sealed class FakeDoorman(FakeTimeProvider time) : HttpMessageHandler
                 authorization_endpoint = Issuer + "/connect/authorize",
                 token_endpoint = Issuer + "/connect/token",
                 jwks_uri = Issuer + "/jwks",
-                end_session_endpoint = Issuer + "/connect/endsession",
+                end_session_endpoint = EndSession ? Issuer + "/connect/endsession" : null,
             });
         if (path == "/jwks")
             return new(HttpStatusCode.OK) { Content = new StringContent(
@@ -82,12 +83,17 @@ public class SignInTests : IAsyncLifetime
     readonly List<DoormanUser> _hookCalls = [];
     readonly Dictionary<string, string> _jar = [];
     bool _hookThrows;
+    string? _postLogout;
     WebApplication _app = null!;
     HttpClient _client = null!;
 
     public SignInTests() => _doorman = new(_time);
 
-    public async ValueTask InitializeAsync()
+    public ValueTask InitializeAsync() => StartAsync();
+
+    async ValueTask RestartAsync() { await _app.DisposeAsync(); await StartAsync(); }
+
+    async ValueTask StartAsync()
     {
         var b = WebApplication.CreateBuilder();
         b.WebHost.UseTestServer();
@@ -100,6 +106,7 @@ public class SignInTests : IAsyncLifetime
             o.ClientSecret = "s3cret";
             o.RedirectUri = "http://localhost/auth/callback";
             o.SessionStore = _store;
+            o.PostLogoutRedirectUri = _postLogout;
             o.SecureCookies = false; // TestServer is plain http
             o.OnUser = u => { if (_hookThrows) throw new InvalidOperationException("db down"); _hookCalls.Add(u); return Task.FromResult("local-7"); };
         });
@@ -110,6 +117,7 @@ public class SignInTests : IAsyncLifetime
         _app.UseAuthorization();
         _app.MapDoormanSdk();
         _app.MapGet("/api/me", (HttpContext c) => c.User.FindFirst(DoormanSdkExtensions.LocalIdClaim)!.Value).RequireAuthorization();
+        _app.MapPost("/api/write", () => "ok").RequireAuthorization();
         await _app.StartAsync();
         _client = _app.GetTestClient();
     }
@@ -137,6 +145,97 @@ public class SignInTests : IAsyncLifetime
         _doorman.Nonce = q["nonce"]!;
         var state = tamperState?.Invoke(q["state"]!) ?? q["state"]!;
         return await Get($"/auth/callback?code=c1&state={Uri.EscapeDataString(state)}");
+    }
+
+    async Task<HttpResponseMessage> Post(string url, bool csrf = true)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, url);
+        if (csrf) req.Headers.Add("X-Requested-With", "fetch");
+        if (_jar.Count > 0) req.Headers.Add("Cookie", string.Join("; ", _jar.Select(c => $"{c.Key}={c.Value}")));
+        var res = await _client.SendAsync(req);
+        foreach (var sc in res.Headers.TryGetValues("Set-Cookie", out var v) ? v : [])
+        {
+            var nv = sc.Split(';')[0].Split('=', 2);
+            if (nv[1] == "") _jar.Remove(nv[0]); else _jar[nv[0]] = nv[1];
+        }
+        return res;
+    }
+
+    [Fact]
+    public async Task Logout_deletes_the_session_and_returns_the_end_session_url_with_the_id_token_hint()
+    {
+        await SignIn();
+
+        var res = await Post("/auth/logout");
+
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var url = new Uri(JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("redirect").GetString()!);
+        Assert.Equal("/connect/endsession", url.AbsolutePath);
+        Assert.False(string.IsNullOrEmpty(HttpUtility.ParseQueryString(url.Query)["id_token_hint"]));
+        Assert.Equal(0, _store.Count);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Get("/auth/user")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Logout_without_a_session_returns_the_fallback_url()
+    {
+        var res = await Post("/auth/logout");
+
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal("/", JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("redirect").GetString());
+    }
+
+    [Fact]
+    public async Task Logout_url_carries_the_post_logout_redirect_uri_when_configured()
+    {
+        _postLogout = "https://app.test/bye";
+        await RestartAsync();
+        await SignIn();
+
+        var res = await Post("/auth/logout");
+
+        var url = new Uri(JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("redirect").GetString()!);
+        Assert.Equal("https://app.test/bye", HttpUtility.ParseQueryString(url.Query)["post_logout_redirect_uri"]);
+    }
+
+    [Fact]
+    public async Task Logout_still_succeeds_when_doorman_has_no_end_session_endpoint()
+    {
+        _doorman.EndSession = false;
+        await SignIn();
+
+        var res = await Post("/auth/logout");
+
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal("/", JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("redirect").GetString());
+        Assert.Equal(0, _store.Count);
+    }
+
+    [Fact]
+    public async Task Logout_without_the_csrf_header_is_rejected_and_keeps_the_session()
+    {
+        await SignIn();
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post("/auth/logout", csrf: false)).StatusCode);
+        Assert.Equal(1, _store.Count);
+    }
+
+    [Fact]
+    public async Task Writes_to_cookie_authenticated_routes_need_the_header()
+    {
+        await SignIn();
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post("/api/write", csrf: false)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/write")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Callback_with_another_error_responds_400_with_no_detail()
+    {
+        var res = await Get("/auth/callback?error=server_error&error_description=secret-detail");
+
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Equal("", await res.Content.ReadAsStringAsync());
     }
 
     [Fact]
