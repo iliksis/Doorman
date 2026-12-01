@@ -2,24 +2,31 @@
 @model IndexModel
 @{
     ViewData["Title"] = "Doorman";
+    var delta = Model.FailedLogins - Model.FailedBefore;
 }
 
 <div class="home-hero">
     <h1>Übersicht</h1>
     <p>
-        @User.Identity?.Name · @if (Model.SignedInSince is { } since) { <text>Angemeldet seit @since.ToString("dd.MM.yyyy HH:mm") UTC · </text> }
+        @User.Identity?.Name ·
+        @if (Model.SignedInSince is { } since) { <text>Angemeldet seit @since.ToString("dd.MM.yyyy HH:mm") UTC · </text> }
         @Model.SessionCount aktive @(Model.SessionCount == 1 ? "Sitzung" : "Sitzungen")
     </p>
     <a class="go" asp-page="/Account/Manage">Konto verwalten</a>
 </div>
 
-@if (Model.FailedLogins is > 0 and var failed)
+@if (Model.IsAdmin)
 {
-    <div class="home-alert" role="status">
-        <b>@failed fehlgeschlagene @(failed == 1 ? "Anmeldung" : "Anmeldungen")</b> in den letzten 24 Stunden
-        <a asp-page="/Admin/Audit">Audit log →</a>
+    <div class="home-stats">
+        <div class="home-stat"><small>Benutzer</small><b>@Model.Users</b><span>@(Model.Deactivated == 0 ? "alle aktiv" : $"{Model.Deactivated} deaktiviert")</span></div>
+        <div class="home-stat"><small>Apps</small><b>@Model.Apps</b><span>registriert</span></div>
+        <div class="home-stat"><small>Aktive Sitzungen</small><b>@Model.LiveSessions</b><span>alle Benutzer</span></div>
+        <a class="home-stat@(Model.FailedLogins > 0 ? " warn" : "")" asp-page="/Admin/Audit" asp-route-q="type:login.failed">
+            <small>Fehlversuche (24 h)</small><b>@Model.FailedLogins</b>
+            <span>@(delta == 0 ? "wie am Vortag" : $"{(delta > 0 ? "+" : "−")}{Math.Abs(delta)} vs. Vortag")</span>
+        </a>
     </div>
 }
 
 <h2 class="home-h">Meine Apps</h2>
-<p>Noch keine Apps.</p>
+<p class="home-empty">Noch keine Apps. Hier erscheinen die Apps, auf die du Zugriff hast.</p>
