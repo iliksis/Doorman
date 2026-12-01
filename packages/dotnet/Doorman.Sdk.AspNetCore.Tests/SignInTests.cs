@@ -24,6 +24,7 @@ sealed class FakeDoorman(FakeTimeProvider time) : HttpMessageHandler
     public string[] Roles = ["admin"];
     public string Name = "Ada";
     public bool RefreshWithIdToken = true;
+    public string Audience = "workboard";
     /// <summary>When set, refresh grants get this response instead of new tokens.</summary>
     public Func<HttpResponseMessage>? RefreshFailure;
     public Task? RefreshGate;
@@ -54,7 +55,7 @@ sealed class FakeDoorman(FakeTimeProvider time) : HttpMessageHandler
             var now = time.GetUtcNow().UtcDateTime;
             var idToken = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
             {
-                Issuer = Issuer, Audience = "workboard", IssuedAt = now, NotBefore = now, Expires = now.AddMinutes(5),
+                Issuer = Issuer, Audience = Audience, IssuedAt = now, NotBefore = now, Expires = now.AddMinutes(5),
                 Claims = new Dictionary<string, object> { ["sub"] = "u1", ["name"] = Name, ["roles"] = Roles, ["nonce"] = Nonce },
                 SigningCredentials = new SigningCredentials(_key, SecurityAlgorithms.RsaSha256),
             });
@@ -332,6 +333,41 @@ public class SignInTests : IAsyncLifetime
 
         await Assert.ThrowsAnyAsync<Exception>(() => Get("/auth/user"));
         Assert.Contains("rt-1", await StoredTicket());
+    }
+
+    [Fact]
+    public async Task A_failed_user_hook_is_retried_on_the_next_request_without_another_refresh()
+    {
+        await SignIn();
+        _doorman.Roles = ["member"];
+        _hookThrows = true;
+        _time.Advance(TimeSpan.FromMinutes(6));
+        await Assert.ThrowsAnyAsync<Exception>(() => Get("/auth/user"));
+
+        _hookThrows = false;
+        var json = JsonDocument.Parse(await (await Get("/auth/user")).Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("member", json.GetProperty("roles")[0].GetString());
+        Assert.Equal(1, Refreshes);
+        Assert.Equal(2, _hookCalls.Count);
+    }
+
+    [Fact]
+    public async Task An_invalid_id_token_returns_503_but_keeps_the_rotated_tokens()
+    {
+        await SignIn();
+        _doorman.Audience = "someone-else";
+        _time.Advance(TimeSpan.FromMinutes(6));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Get("/auth/user")).StatusCode);
+        Assert.Contains("rt-1", await StoredTicket());
+
+        // The stored ID token is retried, not refreshed again; once it expires the next refresh uses the saved rt-1.
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Get("/auth/user")).StatusCode);
+        Assert.Equal(1, Refreshes);
+        _doorman.Audience = "workboard";
+        _time.Advance(TimeSpan.FromMinutes(6));
+        Assert.Equal(HttpStatusCode.OK, (await Get("/auth/user")).StatusCode);
+        Assert.Contains("refresh_token=rt-1", _doorman.TokenRequests.Last());
     }
 
     [Fact]
