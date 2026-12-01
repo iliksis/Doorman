@@ -194,6 +194,27 @@ export function createDoormanSdk(config: DoormanConfig) {
       };
     },
 
+    async logout(request: Request): Promise<Response> {
+      const clearCookie = `${cookieName}=; ${cookieAttrs}; Max-Age=0`;
+      if (request.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST' } });
+      const cookie = readCookie(request);
+      const raw = cookie ? await store.get(keyOf(cookie)) : undefined;
+      const fallback = config.postLogoutRedirectUri ?? '/';
+      if (!raw) return redirect(fallback, clearCookie);
+      await store.delete(keyOf(cookie!));
+      // A broken row or an unreachable Doorman must not leave the user stuck signed in: the App session is gone either way.
+      try {
+        const { idToken } = JSON.parse(raw) as AppSession;
+        const end = client.buildEndSessionUrl(await oidc(), {
+          ...(idToken && { id_token_hint: idToken }),
+          ...(config.postLogoutRedirectUri && { post_logout_redirect_uri: config.postLogoutRedirectUri }),
+        });
+        return redirect(end.href, clearCookie);
+      } catch {
+        return redirect(fallback, clearCookie);
+      }
+    },
+
     async resolveSession(request: Request): Promise<ResolveResult> {
       const clearCookie = `${cookieName}=; ${cookieAttrs}; Max-Age=0`;
       const cookie = readCookie(request);
