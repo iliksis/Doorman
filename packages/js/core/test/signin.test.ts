@@ -37,7 +37,7 @@ function setup(onUser?: (u: DoormanUser) => Promise<{ id: string | number }>) {
   let clock = new Date('2026-01-01T00:00:00Z');
   const seen: DoormanUser[] = [];
   const sdk = createDoormanSdk({
-    issuer, clientId: 'app', clientSecret: 'secret', redirectUri: 'https://app.test/auth/callback', store,
+    issuer, clientId: 'app', clientSecret: 'secret', redirectUri: 'https://app.test/auth/callback', postLogoutRedirectUri: 'https://app.test/bye', store,
     onUser: onUser ?? (async u => { seen.push(u); return { id: 42 }; }),
     fetch: issuerFake.f, now: () => clock,
   });
@@ -150,5 +150,42 @@ describe('sign-in', () => {
     const { state } = await startLogin(t);
     await expect(t.sdk.callback(cb(state))).rejects.toThrow('db down');
     expect(t.store.rows.size).toBe(1); // session row only; pending was consumed
+  });
+});
+
+describe('sign-out', () => {
+  const post = (cookie?: string) =>
+    new Request('https://app.test/auth/logout', { method: 'POST', headers: cookie ? { cookie } : {} });
+
+  it('deletes the App session, clears the cookie and redirects to end-session', async () => {
+    const t = setup();
+    const r = await t.sdk.callback(cb((await startLogin(t)).state));
+    if (r.kind !== 'signed-in') throw new Error(r.kind);
+    const cookie = r.response.headers.get('set-cookie')!.split(';')[0]!;
+    const res = await t.sdk.logout(post(cookie));
+    const loc = new URL(res.headers.get('location')!);
+    expect(res.status).toBe(303);
+    expect(loc.origin + loc.pathname).toBe(`${issuer}/connect/logout`);
+    expect(loc.searchParams.get('id_token_hint')).toContain('.');
+    expect(loc.searchParams.get('post_logout_redirect_uri')).toBe('https://app.test/bye');
+    expect(res.headers.get('set-cookie')).toContain('Max-Age=0');
+    expect(t.store.rows.size).toBe(0);
+  });
+
+  it('redirects to the post-logout redirect when there is no session', async () => {
+    const res = await setup().sdk.logout(post());
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('https://app.test/bye');
+  });
+
+  it('rejects anything but POST', async () => {
+    const res = await setup().sdk.logout(new Request('https://app.test/auth/logout'));
+    expect(res.status).toBe(405);
+  });
+
+  it('consumes the pending sign-in even when the callback errors', async () => {
+    const t = setup();
+    await t.sdk.callback(cb((await startLogin(t)).state, '&error=server_error'));
+    expect(t.store.rows.size).toBe(0);
   });
 });
