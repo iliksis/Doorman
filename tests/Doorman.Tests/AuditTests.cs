@@ -120,4 +120,23 @@ public class AuditTests : IClassFixture<DoormanFactory>
         var ids = await db.UserSessions.Select(s => s.Id).ToListAsync();
         Assert.Equal(new[] { "live" }, ids.Where(i => i is "revoked" or "idle" or "old" or "live"));
     }
+
+    [Fact]
+    public async Task CountLive_skips_revoked_idle_and_too_old_sessions()
+    {
+        var (_, uid) = await SignedInAs(false);
+        using var scope = _f.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
+        var sessions = scope.ServiceProvider.GetRequiredService<SessionService>();
+        var before = await sessions.CountLiveAsync();
+        var now = _f.Time.GetUtcNow().UtcDateTime;
+        db.UserSessions.AddRange(
+            new UserSession { Id = "c-revoked", UserId = uid, Created = now, LastSeen = now, RevokedAt = now },
+            new UserSession { Id = "c-idle", UserId = uid, Created = now.AddDays(-20), LastSeen = now.AddDays(-15) },
+            new UserSession { Id = "c-old", UserId = uid, Created = now.AddDays(-31), LastSeen = now },
+            new UserSession { Id = "c-live", UserId = uid, Created = now, LastSeen = now });
+        await db.SaveChangesAsync();
+
+        Assert.Equal(before + 1, await sessions.CountLiveAsync());
+    }
 }

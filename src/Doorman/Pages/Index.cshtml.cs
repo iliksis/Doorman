@@ -35,8 +35,7 @@ public class IndexModel(SessionService sessions, DoormanDbContext db, IAuthoriza
         Users = await db.Users.CountAsync();
         Deactivated = await db.Users.CountAsync(u => u.IsDeactivated);
         Apps = await apps.CountAsync();
-        LiveSessions = await db.UserSessions.CountAsync(s => s.RevokedAt == null
-            && s.LastSeen >= now - SessionService.MaxInactivity && s.Created >= now - SessionService.MaxAge);
+        LiveSessions = await sessions.CountLiveAsync();
         var day = now.AddHours(-24);
         FailedLogins = await db.AuditEvents.CountAsync(e => e.EventType == "login.failed" && e.Timestamp >= day);
         FailedBefore = await db.AuditEvents.CountAsync(e => e.EventType == "login.failed" && e.Timestamp >= day.AddHours(-24) && e.Timestamp < day);

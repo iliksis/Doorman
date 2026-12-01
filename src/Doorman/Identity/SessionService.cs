@@ -69,6 +69,15 @@ public class SessionService(DoormanDbContext db, TimeProvider time)
             .OrderByDescending(x => x.Created).ToList();
     }
 
+    /// <summary>All live Sessions across users; same rule as <see cref="LiveForUserAsync"/>.</summary>
+    public async Task<int> CountLiveAsync()
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        var idle = now - MaxInactivity;
+        var age = now - MaxAge;
+        return await db.UserSessions.CountAsync(x => x.RevokedAt == null && x.LastSeen >= idle && x.Created >= age);
+    }
+
     public async Task RevokeAllAsync(string userId)
     {
         var now = time.GetUtcNow().UtcDateTime;

@@ -42,7 +42,7 @@ body { margin-bottom: 0; }
   --bg: #fafafa; --line: #e8e8e9; --text: #171717; --muted: #737373;
   --sb: #6e2530; --sb-text: #ecd9d0; --sb-muted: #c79a8f; --brass: #d4a94f;
   --sb-hover: rgba(255,255,255,.08); --sb-active: rgba(212,169,79,.24);
-  display: grid; grid-template-columns: 272px 1fr; height: 100vh; padding: 12px; gap: 4px;
+  display: grid; grid-template-columns: 272px 1fr; height: 100vh; height: 100dvh; padding: 12px; gap: 4px;
   background: var(--bg); color: var(--text);
 }
 .app-shell aside {
@@ -81,8 +81,8 @@ body { margin-bottom: 0; }
   .app-shell .app-content { padding: 24px 16px 16px; }
   .app-shell .app-top { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px; background: #ffffff; border-bottom: 1px solid var(--line); }
   .app-shell .menu-btn { display: grid; place-items: center; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); }
-  .app-shell aside { position: fixed; inset: 8px auto 8px 8px; width: 264px; z-index: 30; transform: translateX(calc(-100% - 8px)); transition: transform 220ms cubic-bezier(.23,1,.32,1); }
-  .app-shell[data-open] aside { transform: none; }
+  .app-shell aside { position: fixed; inset: 8px auto 8px 8px; width: 264px; z-index: 30; transform: translateX(calc(-100% - 8px)); visibility: hidden; transition: transform 220ms cubic-bezier(.23,1,.32,1), visibility 0s 220ms; }
+  .app-shell[data-open] aside { transform: none; visibility: visible; transition: transform 220ms cubic-bezier(.23,1,.32,1); }
   .app-shell .app-scrim { display: block; position: fixed; inset: 0; z-index: 25; background: rgba(0,0,0,.35); opacity: 0; pointer-events: none; transition: opacity 200ms ease-out; }
   .app-shell[data-open] .app-scrim { opacity: 1; pointer-events: auto; }
 }

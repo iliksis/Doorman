@@ -12,15 +12,19 @@
     um?.toggleAttribute('data-open', open);
     um?.querySelector('[data-menu-toggle]')?.setAttribute('aria-expanded', open);
   };
+  const setDrawer = open => {
+    shell.toggleAttribute('data-open', open);
+    shell.querySelector('.menu-btn')?.setAttribute('aria-expanded', open);
+  };
   shell.addEventListener('click', e => {
-    if (e.target.closest('[data-drawer]')) shell.toggleAttribute('data-open');
+    if (e.target.closest('[data-drawer]')) setDrawer(!shell.hasAttribute('data-open'));
     const toggle = e.target.closest('[data-menu-toggle]');
     setMenu(toggle ? !um.hasAttribute('data-open') : false);
   });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     setMenu(false);
-    shell.removeAttribute('data-open');
+    setDrawer(false);
   });
 })();
 
@@ -71,7 +75,7 @@ document.addEventListener('click', function (e) {
     apps.forEach(function (a) { if (a === appSel.dataset.value || taken.indexOf(a) < 0) appSel.appendChild(opt(a, a, a === appSel.dataset.value)); });
   }
   function refresh() {
-    [].forEach.call(rows.querySelectorAll('[data-app]'), function (s) { s.dataset.value = s.value; fill(s); });
+    [].forEach.call(rows.querySelectorAll('[data-app]'), function (s) { if (s.options.length) s.dataset.value = s.value; fill(s); });
     add.disabled = used().length >= apps.length;
   }
   function setRole(row, app, role) {
