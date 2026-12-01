@@ -110,6 +110,7 @@ public class SignInTests : IAsyncLifetime
         _app.UseAuthorization();
         _app.MapDoormanSdk();
         _app.MapGet("/api/me", (HttpContext c) => c.User.FindFirst(DoormanSdkExtensions.LocalIdClaim)!.Value).RequireAuthorization();
+        _app.MapPost("/api/write", () => "ok").RequireAuthorization();
         await _app.StartAsync();
         _client = _app.GetTestClient();
     }
@@ -137,6 +138,62 @@ public class SignInTests : IAsyncLifetime
         _doorman.Nonce = q["nonce"]!;
         var state = tamperState?.Invoke(q["state"]!) ?? q["state"]!;
         return await Get($"/auth/callback?code=c1&state={Uri.EscapeDataString(state)}");
+    }
+
+    async Task<HttpResponseMessage> Post(string url, bool csrf = true)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, url);
+        if (csrf) req.Headers.Add("X-Requested-With", "fetch");
+        if (_jar.Count > 0) req.Headers.Add("Cookie", string.Join("; ", _jar.Select(c => $"{c.Key}={c.Value}")));
+        var res = await _client.SendAsync(req);
+        foreach (var sc in res.Headers.TryGetValues("Set-Cookie", out var v) ? v : [])
+        {
+            var nv = sc.Split(';')[0].Split('=', 2);
+            if (nv[1] == "") _jar.Remove(nv[0]); else _jar[nv[0]] = nv[1];
+        }
+        return res;
+    }
+
+    [Fact]
+    public async Task Logout_deletes_the_session_and_returns_the_end_session_url_with_the_id_token_hint()
+    {
+        await SignIn();
+
+        var res = await Post("/auth/logout");
+
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var url = new Uri(JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("redirect").GetString()!);
+        Assert.Equal("/connect/endsession", url.AbsolutePath);
+        Assert.False(string.IsNullOrEmpty(HttpUtility.ParseQueryString(url.Query)["id_token_hint"]));
+        Assert.Equal(0, _store.Count);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Get("/auth/user")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Logout_without_the_csrf_header_is_rejected_and_keeps_the_session()
+    {
+        await SignIn();
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post("/auth/logout", csrf: false)).StatusCode);
+        Assert.Equal(1, _store.Count);
+    }
+
+    [Fact]
+    public async Task Writes_to_cookie_authenticated_routes_need_the_header()
+    {
+        await SignIn();
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post("/api/write", csrf: false)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/write")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Callback_with_another_error_responds_400_with_no_detail()
+    {
+        var res = await Get("/auth/callback?error=server_error&error_description=secret-detail");
+
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Equal("", await res.Content.ReadAsStringAsync());
     }
 
     [Fact]
