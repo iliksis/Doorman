@@ -30,7 +30,11 @@ sealed class TokenRefresher(
         if (!Expired(ctx.Properties) && !Pending(ctx.Properties)) return;
         // The loaded ticket does not carry the key; only the (encrypted) cookie ticket does.
         var cookie = ctx.Options.CookieManager.GetRequestCookie(ctx.HttpContext, ctx.Options.Cookie.Name!);
-        if (ctx.Options.TicketDataFormat.Unprotect(cookie)?.Principal.FindFirstValue(SessionIdClaim) is not { } key) return;
+        if (ctx.Options.TicketDataFormat.Unprotect(cookie)?.Principal.FindFirstValue(SessionIdClaim) is not { } key)
+        {
+            ctx.RejectPrincipal(); // never serve a request on an expired token
+            return;
+        }
 
         // Lazy: GetOrAdd may run the factory twice, but only the stored Lazy is ever started.
         var flight = _flights.GetOrAdd(key, k => new(() => Task.Run(async () =>

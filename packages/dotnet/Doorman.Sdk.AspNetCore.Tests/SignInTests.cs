@@ -379,7 +379,8 @@ public class SignInTests : IAsyncLifetime
         _time.Advance(TimeSpan.FromMinutes(6));
 
         var calls = Enumerable.Range(0, 5).Select(_ => Get("/auth/user")).ToList();
-        await Task.Delay(200); // let all five reach the flight
+        while (Refreshes == 0) await Task.Delay(10); // the first request is in the flight, held at the gate
+        await Task.Delay(50); // let the others pile up; any that arrive later find the ticket already fresh
         gate.SetResult();
 
         Assert.All(await Task.WhenAll(calls), r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
