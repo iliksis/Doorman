@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { createDoormanSdk, MemoryStore, type DoormanUser } from '../src/index.js';
+
+const issuer = 'https://doorman.test';
+const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+
+/** Fake Doorman: discovery + token endpoint. The ID token signature is not checked by openid-client at the token endpoint. */
+function fakeIssuer() {
+  const calls: { body: URLSearchParams }[] = [];
+  let nonce = '';
+  const f: typeof fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.pathname === '/.well-known/openid-configuration')
+      return Response.json({
+        issuer, authorization_endpoint: `${issuer}/connect/authorize`, token_endpoint: `${issuer}/connect/token`,
+        jwks_uri: `${issuer}/jwks`, end_session_endpoint: `${issuer}/connect/logout`,
+        id_token_signing_alg_values_supported: ['RS256'], code_challenge_methods_supported: ['S256'],
+      });
+    if (url.pathname === '/connect/token') {
+      const body = new URLSearchParams(String(init?.body ?? (input instanceof Request ? await input.clone().text() : '')));
+      calls.push({ body });
+      const iat = Math.floor(Date.now() / 1000);
+      const id = `${b64({ alg: 'RS256' })}.${b64({
+        iss: issuer, aud: 'app', sub: 'u1', name: 'Ada', roles: ['admin'], nonce, iat, exp: iat + 300,
+      })}.sig`;
+      return Response.json({ access_token: 'AT', refresh_token: 'RT', id_token: id, token_type: 'Bearer', expires_in: 300 });
+    }
+    return new Response('nope', { status: 404 });
+  };
+  return { f, calls, setNonce: (n: string) => (nonce = n) };
+}
+
+function setup(onUser?: (u: DoormanUser) => Promise<{ id: string | number }>) {
+  const issuerFake = fakeIssuer();
+  const store = new MemoryStore();
+  let clock = new Date('2026-01-01T00:00:00Z');
+  const seen: DoormanUser[] = [];
+  const sdk = createDoormanSdk({
+    issuer, clientId: 'app', clientSecret: 'secret', redirectUri: 'https://app.test/auth/callback', store,
+    onUser: onUser ?? (async u => { seen.push(u); return { id: 42 }; }),
+    fetch: issuerFake.f, now: () => clock,
+  });
+  return { sdk, store, issuerFake, seen, advance: (ms: number) => (clock = new Date(clock.getTime() + ms)) };
+}
+
+async function startLogin(t: ReturnType<typeof setup>, returnTo?: string) {
+  const q = returnTo === undefined ? '' : `?returnTo=${encodeURIComponent(returnTo)}`;
+  const res = await t.sdk.login(new Request(`https://app.test/auth/login${q}`));
+  const loc = new URL(res.headers.get('location')!);
+  t.issuerFake.setNonce(loc.searchParams.get('nonce')!);
+  return { res, loc, state: loc.searchParams.get('state')! };
+}
+const cb = (state: string, extra = '') => new Request(`https://app.test/auth/callback?code=c&state=${state}${extra}`);
+
+describe('sign-in', () => {
+  it('redirects to Doorman with PKCE, then callback creates a session that resolveSession returns', async () => {
+    const t = setup();
+    const { res, loc, state } = await startLogin(t, '/boards/1');
+    expect(res.status).toBe(303);
+    expect(loc.origin + loc.pathname).toBe(`${issuer}/connect/authorize`);
+    expect(loc.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(loc.searchParams.get('scope')).toBe('openid profile offline_access');
+
+    const result = await t.sdk.callback(cb(state));
+    if (result.kind !== 'signed-in') throw new Error(result.kind);
+    expect(result.response.status).toBe(303);
+    expect(result.response.headers.get('location')).toBe('/boards/1');
+    expect(t.issuerFake.calls[0].body.get('code_verifier')).toBeTruthy();
+    expect(t.seen).toEqual([{ sub: 'u1', name: 'Ada', roles: ['admin'] }]);
+
+    const setCookie = result.response.headers.get('set-cookie')!;
+    expect(setCookie).toMatch(/HttpOnly/);
+    expect(setCookie).toMatch(/Secure/);
+    expect(setCookie).toMatch(/SameSite=Lax/);
+    const cookie = setCookie.split(';')[0];
+    const ok = await t.sdk.resolveSession(new Request('https://app.test/', { headers: { cookie } }));
+    expect(ok).toEqual({ status: 'ok', user: { sub: 'u1', name: 'Ada', roles: ['admin'], localUserId: 42 } });
+
+    // keys are hashes, never the cookie value
+    const value = cookie.split('=')[1];
+    expect([...t.store.rows.keys()]).not.toContain(value);
+    expect([...t.store.rows.keys()]).toContain(createHash('sha256').update(value).digest('base64url'));
+  });
+
+  it('treats a session past 14 days as anonymous and deletes it', async () => {
+    const t = setup();
+    const r = await t.sdk.callback(cb((await startLogin(t)).state));
+    if (r.kind !== 'signed-in') throw new Error(r.kind);
+    const cookie = r.response.headers.get('set-cookie')!.split(';')[0];
+    t.advance(14 * 24 * 3600_000);
+    expect((await t.sdk.resolveSession(new Request('https://app.test/', { headers: { cookie } }))).status).toBe('anonymous');
+    expect(t.store.rows.size).toBe(0);
+  });
+
+  it('is anonymous without a cookie or with an unknown one', async () => {
+    const t = setup();
+    expect((await t.sdk.resolveSession(new Request('https://app.test/'))).status).toBe('anonymous');
+    const r = await t.sdk.resolveSession(new Request('https://app.test/', { headers: { cookie: 'doorman_session=zzz' } }));
+    expect(r.status).toBe('anonymous');
+  });
+
+  it('rejects an unknown state and a replayed one', async () => {
+    const t = setup();
+    expect((await t.sdk.callback(cb('bogus'))).kind).toBe('failed');
+    const { state } = await startLogin(t);
+    expect((await t.sdk.callback(cb(state))).kind).toBe('signed-in');
+    expect((await t.sdk.callback(cb(state))).kind).toBe('failed');
+  });
+
+  it('expires a pending sign-in after 10 minutes', async () => {
+    const t = setup();
+    const { state } = await startLogin(t);
+    t.advance(10 * 60_000);
+    expect((await t.sdk.callback(cb(state))).kind).toBe('failed');
+  });
+
+  it('maps access_denied to denied and other errors to failed', async () => {
+    const t = setup();
+    expect((await t.sdk.callback(cb((await startLogin(t)).state, '&error=access_denied'))).kind).toBe('denied');
+    expect((await t.sdk.callback(cb((await startLogin(t)).state, '&error=server_error'))).kind).toBe('failed');
+  });
+
+  it.each([
+    ['/a/b?x=1', '/a/b?x=1'], ['//evil.test', '/'], ['https://evil.test', '/'], ['/\\evil.test', '/'], ['rel', '/'],
+  ])('returnTo %s -> %s', async (input, expected) => {
+    const t = setup();
+    const { state } = await startLogin(t, input);
+    const r = await t.sdk.callback(cb(state));
+    if (r.kind !== 'signed-in') throw new Error(r.kind);
+    expect(r.response.headers.get('location')).toBe(expected);
+  });
+
+  it('defaults returnTo to the root', async () => {
+    const t = setup();
+    const r = await t.sdk.callback(cb((await startLogin(t)).state));
+    if (r.kind !== 'signed-in') throw new Error(r.kind);
+    expect(r.response.headers.get('location')).toBe('/');
+  });
+
+  it('fails without detail when the ID token nonce does not match', async () => {
+    const t = setup();
+    const { state } = await startLogin(t);
+    t.issuerFake.setNonce('wrong');
+    expect(await t.sdk.callback(cb(state))).toEqual({ kind: 'failed' });
+  });
+
+  it('keeps the saved session when the user hook throws', async () => {
+    const t = setup(async () => { throw new Error('db down'); });
+    const { state } = await startLogin(t);
+    await expect(t.sdk.callback(cb(state))).rejects.toThrow('db down');
+    expect(t.store.rows.size).toBe(1); // session row only; pending was consumed
+  });
+});
