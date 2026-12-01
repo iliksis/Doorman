@@ -1,0 +1,22 @@
+@page "/admin/audit"
+@model Doorman.Pages.Admin.AuditModel
+@{ ViewData["Title"] = "Audit log"; }
+<h1>Audit log</h1>
+<form method="get" class="row g-2 mb-3">
+    <div class="col-auto"><input class="form-control" name="user" value="@Model.User" placeholder="User" /></div>
+    <div class="col-auto"><input class="form-control" name="app" value="@Model.App" placeholder="App" /></div>
+    <div class="col-auto"><input class="form-control" name="eventType" value="@Model.EventType" placeholder="Event type" /></div>
+    <div class="col-auto"><button class="btn btn-primary">Filter</button></div>
+</form>
+<table class="table table-sm">
+    <thead><tr><th>Time (UTC)</th><th>Event</th><th>User</th><th>App</th><th>IP</th><th>Details</th></tr></thead>
+    <tbody>
+    @foreach (var r in Model.Rows)
+    {
+        <tr>
+            <td>@r.Event.Timestamp.ToString("yyyy-MM-dd HH:mm:ss")</td><td>@r.Event.EventType</td>
+            <td>@(r.UserName ?? r.Event.UserId)</td><td>@r.Event.AppId</td><td>@r.Event.Ip</td><td>@r.Event.Details</td>
+        </tr>
+    }
+    </tbody>
+</table>
