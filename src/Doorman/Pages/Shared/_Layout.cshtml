@@ -26,16 +26,8 @@
 <div class="app-shell">
     <aside id="sidebar" aria-label="Navigation">
         <a class="brand" asp-page="/Index"><i></i>Doorman</a>
-        <div class="sec">Allgemein</div>
-        @NavLink("/Index", "Home", "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10")
-        @if (signedIn)
-        {
-            @NavLink("/Account/Manage", "Mein Konto", "M20 21a8 8 0 0 0-16 0M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8")
-        }
-        @NavLink("/Privacy", "Privacy", "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z")
         @if (isAdmin)
         {
-            <div class="sec">Administration</div>
             @NavLink("/Admin/Users", "Users", "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8", "/Admin/User")
             @NavLink("/Admin/Apps/Index", "Apps", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z", "/Admin/Apps")
             @NavLink("/Admin/Audit", "Audit log", "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01")
@@ -49,6 +41,7 @@
                     <span class="meb"><b>@name</b><small>@(isAdmin ? "Admin" : "User")</small></span>
                 </button>
                 <div class="um-menu" role="menu">
+                    <a class="mi" role="menuitem" asp-page="/Account/Manage">Mein Konto</a>
                     <form method="post" asp-page="/Account/Logout"><button class="mi" role="menuitem">Abmelden</button></form>
                 </div>
             }
