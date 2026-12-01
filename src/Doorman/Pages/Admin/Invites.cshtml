@@ -1,47 +1,48 @@
 @page "/admin/invites"
 @model Doorman.Pages.Admin.InvitesModel
-@{ ViewData["Title"] = "Einladungen"; }
-<h1>Einladungen</h1>
-@if (Model.Link is { } link)
-{
-    <div class="alert alert-success">Einladungslink (wird nur jetzt angezeigt): <code>@link</code></div>
-}
-@if (Model.Error is { } err) { <p class="text-danger">@err</p> }
-<form method="post" asp-page-handler="Create" class="mb-4">
-    @foreach (var (app, roles) in Model.AppRoles)
+@using Doorman.Identity
+@{
+    ViewData["Title"] = "Einladungen";
+    string Status(Invite i) => i.UsedAt is not null ? "verwendet" : i.RevokedAt is not null ? "widerrufen" : i.Expires <= Model.Now ? "abgelaufen" : "offen";
+    var groups = new (string Id, string Title, List<Invite> Items)[]
     {
-        <div class="mb-2">
-            <label class="form-label">@app</label>
-            <select name="Roles[@app]" class="form-select">
-                <option value="">(kein Zugriff)</option>
-                @foreach (var r in roles) { <option value="@r">@r</option> }
-            </select>
+        ("open", "Offen", Model.Invites.Where(i => Status(i) == "offen").ToList()),
+        ("used", "Verwendet", Model.Invites.Where(i => Status(i) == "verwendet").ToList()),
+        ("ended", "Beendet", Model.Invites.Where(i => Status(i) is "abgelaufen" or "widerrufen").ToList()),
+    };
+}
+<div class="inv-head">
+    <div><h1>Einladungen</h1><p class="text-muted">@Model.Invites.Count insgesamt</p></div>
+    <a class="btn btn-primary" asp-page="InviteNew">Neue Einladung</a>
+</div>
+
+<ul class="nav nav-tabs acct-tabs" role="tablist">
+    @foreach (var g in groups)
+    {
+        <li class="nav-item"><button type="button" class="nav-link@(g.Id == "open" ? " active" : "")" data-bs-toggle="tab" data-bs-target="#inv-@g.Id" role="tab">@g.Title (@g.Items.Count)</button></li>
+    }
+</ul>
+<div class="tab-content acct-pane">
+    @foreach (var g in groups)
+    {
+        <div class="tab-pane fade@(g.Id == "open" ? " active show" : "")" id="inv-@g.Id" role="tabpanel">
+            @foreach (var i in g.Items)
+            {
+                var status = Status(i);
+                <div class="inv-item">
+                    <div class="inv-meta">
+                        <span class="users-bg @(status switch { "offen" => "ok", "verwendet" => "ad", "widerrufen" => "bad", _ => "off" })">@status</span>
+                        <span class="text-muted">erstellt @i.Created.ToString("u") · gültig bis @i.Expires.ToString("u")</span>
+                        @if (status == "offen")
+                        {
+                            <form method="post" asp-page-handler="Revoke" class="ms-auto"><input type="hidden" name="id" value="@i.Id" />
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Widerrufen</button></form>
+                        }
+                    </div>
+                    <div class="inv-gr">@foreach (var gr in i.Grants) { <span>@gr.AppId: @gr.Role</span> }</div>
+                </div>
+            }
+            @if (g.Items.Count == 0) { <p class="mb-0 text-muted">Nichts in dieser Liste.</p> }
         </div>
     }
-    <div class="mb-2">
-        <label for="Days" class="form-label">Gültig (Tage)</label>
-        <input id="Days" name="Days" type="number" min="1" max="90" value="@Model.Days" class="form-control" />
-    </div>
-    <button type="submit" class="btn btn-primary">Einladung erstellen</button>
-</form>
-<table class="table table-sm">
-    <thead><tr><th>Erstellt</th><th>Gültig bis</th><th>Zugriff</th><th>Status</th><th></th></tr></thead>
-    <tbody>
-    @foreach (var i in Model.Invites)
-    {
-        var open = i.UsedAt is null && i.RevokedAt is null && i.Expires > Model.Now;
-        <tr>
-            <td>@i.Created.ToString("u")</td><td>@i.Expires.ToString("u")</td>
-            <td>@string.Join(", ", i.Grants.Select(g => $"{g.AppId}: {g.Role}"))</td>
-            <td>@(i.UsedAt is not null ? "verwendet" : i.RevokedAt is not null ? "widerrufen" : i.Expires <= Model.Now ? "abgelaufen" : "offen")</td>
-            <td>
-                @if (open)
-                {
-                    <form method="post" asp-page-handler="Revoke"><input type="hidden" name="id" value="@i.Id" />
-                        <button type="submit" class="btn btn-sm btn-outline-danger">Widerrufen</button></form>
-                }
-            </td>
-        </tr>
-    }
-    </tbody>
-</table>
+</div>

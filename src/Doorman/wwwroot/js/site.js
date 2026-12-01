@@ -56,3 +56,57 @@ document.addEventListener('click', function (e) {
   navigator.clipboard.writeText(document.getElementById('secret').textContent);
   b.textContent = 'Copied';
 });
+
+// Admin invites: builder rows (App + Rolle) and day presets. Field names stay Roles[<app>] and Days.
+(function () {
+  var f = document.querySelector('[data-builder]');
+  if (!f) return;
+  var roles = JSON.parse(f.dataset.roles), chosen = JSON.parse(f.dataset.chosen), apps = Object.keys(roles);
+  var rows = f.querySelector('[data-rows]'), add = f.querySelector('[data-add]'), days = f.querySelector('[data-days]');
+  function used() { return [].map.call(rows.querySelectorAll('[data-app]'), function (s) { return s.value; }); }
+  function opt(v, t, sel) { var o = document.createElement('option'); o.value = v; o.textContent = t; o.selected = !!sel; return o; }
+  function fill(appSel) {
+    var taken = used();
+    appSel.replaceChildren(opt('', 'App wählen…'));
+    apps.forEach(function (a) { if (a === appSel.dataset.value || taken.indexOf(a) < 0) appSel.appendChild(opt(a, a, a === appSel.dataset.value)); });
+  }
+  function refresh() {
+    [].forEach.call(rows.querySelectorAll('[data-app]'), function (s) { s.dataset.value = s.value; fill(s); });
+    add.disabled = used().length >= apps.length;
+  }
+  function setRole(row, app, role) {
+    var r = row.querySelector('[data-role]');
+    r.replaceChildren();
+    r.disabled = !app;
+    r.name = app ? 'Roles[' + app + ']' : '';
+    (app ? roles[app] : ['Rolle']).forEach(function (x) { r.appendChild(opt(x, x, x === role)); });
+  }
+  function addRow(app, role) {
+    var row = document.createElement('div');
+    row.className = 'inv-row';
+    row.innerHTML = '<select class="form-select" data-app aria-label="App"></select><select class="form-select" data-role aria-label="Rolle"></select><button type="button" class="inv-rm" aria-label="Entfernen">×</button>';
+    var a = row.querySelector('[data-app]');
+    a.dataset.value = app || '';
+    rows.appendChild(row);
+    setRole(row, app, role);
+    refresh();
+    a.addEventListener('change', function () { setRole(row, a.value, a.value && roles[a.value][0]); refresh(); });
+    row.querySelector('.inv-rm').addEventListener('click', function () { row.remove(); if (!rows.children.length) addRow(); else refresh(); });
+  }
+  add.addEventListener('click', function () { addRow(); });
+  f.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-set-days]');
+    if (!b) return;
+    days.value = b.dataset.setDays;
+    [].forEach.call(f.querySelectorAll('[data-set-days]'), function (x) { x.setAttribute('aria-pressed', x === b); });
+  });
+  var keys = Object.keys(chosen);
+  if (keys.length) keys.forEach(function (k) { addRow(k, chosen[k]); }); else addRow();
+})();
+
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('[data-copy-from]');
+  if (!b) return;
+  navigator.clipboard.writeText(document.getElementById(b.dataset.copyFrom).textContent);
+  b.textContent = 'Kopiert';
+});

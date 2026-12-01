@@ -148,7 +148,7 @@ public class InviteTests : IClassFixture<DoormanFactory>
         var c = NewClient();
         await Post(c, "/login", new() { ["Username"] = admin, ["Password"] = Password }, "/login");
 
-        var created = await (await Post(c, "/admin/invites?handler=Create", new() { [$"Roles[{app}]"] = "USER", ["Days"] = "3" }, "/admin/invites")).Content.ReadAsStringAsync();
+        var created = await (await Post(c, "/admin/invites/new", new() { [$"Roles[{app}]"] = "USER", ["Days"] = "3" }, "/admin/invites/new")).Content.ReadAsStringAsync();
         var code = Regex.Match(created, "register\\?code=([\\w-]+)").Groups[1].Value;
         Assert.NotEmpty(code);
         Assert.DoesNotContain("register?code=", await c.GetStringAsync("/admin/invites")); // shown once
