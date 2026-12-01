@@ -1,0 +1,17 @@
+@page "/reset"
+@model Doorman.Pages.Account.ResetModel
+@{
+    ViewData["Title"] = "Passwort setzen";
+}
+
+<h1>Passwort setzen</h1>
+<form method="post">
+    <input type="hidden" asp-for="UserId" />
+    <input type="hidden" asp-for="Token" />
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <div class="mb-3">
+        <label asp-for="Password" class="form-label">Neues Passwort (mindestens 12 Zeichen)</label>
+        <input asp-for="Password" type="password" class="form-control" autocomplete="new-password" />
+    </div>
+    <button type="submit" class="btn btn-primary">Passwort setzen</button>
+</form>

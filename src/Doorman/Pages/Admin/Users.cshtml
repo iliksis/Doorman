@@ -1,0 +1,24 @@
+@page "/admin/users"
+@model Doorman.Pages.Admin.UsersModel
+@{ ViewData["Title"] = "Users"; }
+<h1>Users</h1>
+@if (Model.Error is not null) { <div class="alert alert-danger">@Model.Error</div> }
+<table class="table table-sm align-middle">
+    <thead><tr><th>User</th><th>Admin</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    @foreach (var u in Model.Users)
+    {
+        <tr>
+            <td><a asp-page="User" asp-route-id="@u.Id">@u.UserName</a></td>
+            <td>@(u.IsAdmin ? "Yes" : "")</td>
+            <td>@(u.IsDeactivated ? "Deactivated" : "Active")</td>
+            <td class="d-flex gap-2">
+                <form method="post" asp-page-handler="Admin"><input type="hidden" name="id" value="@u.Id" /><input type="hidden" name="isAdmin" value="@((!u.IsAdmin).ToString().ToLowerInvariant())" />
+                    <button class="btn btn-sm btn-outline-secondary">@(u.IsAdmin ? "Remove Admin" : "Make Admin")</button></form>
+                <form method="post" asp-page-handler="Deactivate"><input type="hidden" name="id" value="@u.Id" /><input type="hidden" name="deactivated" value="@((!u.IsDeactivated).ToString().ToLowerInvariant())" />
+                    <button class="btn btn-sm btn-outline-secondary">@(u.IsDeactivated ? "Reactivate" : "Deactivate")</button></form>
+            </td>
+        </tr>
+    }
+    </tbody>
+</table>

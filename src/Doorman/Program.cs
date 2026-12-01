@@ -1,3 +1,4 @@
+using Doorman;
 using Doorman.Audit;
 using Doorman.Data;
 using Doorman.Identity;
@@ -12,8 +13,10 @@ builder.Services.AddDbContextFactory<DoormanDbContext>((sp, o) =>
     o.UseSqlite($"Data Source={DatabasePath(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>())}").UseOpenIddict());
 builder.Services.AddScoped<AuditWriter>();
 builder.Services.AddScoped<GrantService>();
+builder.Services.AddScoped<InviteService>();
 builder.Services.AddScoped<UserImport>();
 builder.Services.AddDoormanAuth();
+builder.Services.AddDoormanHardening();
 builder.AddDoormanOidc();
 builder.Services.AddHostedService<Doorman.Identity.PruneService>();
 builder.Services.AddDataProtection().PersistKeysToDbContext<DoormanDbContext>();
@@ -33,17 +36,15 @@ using (var scope = app.Services.CreateScope())
     db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
 }
 
-if (args.FirstOrDefault() == "import-users")
-{
-    using var cli = app.Services.CreateScope();
-    return await UserImport.RunCliAsync(cli.ServiceProvider, args, Console.Out);
-}
+// Host flags (e.g. from the test factory) start with "-"; anything else is a CLI command.
+if (args is [var first, ..] && !first.StartsWith('-')) return await Cli.RunAsync(app.Services, args, Console.Out);
 
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error");
 }
 
+app.UseDoormanHardening();
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();

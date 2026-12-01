@@ -1,0 +1,25 @@
+@page "/register"
+@model Doorman.Pages.Account.RegisterModel
+@{ ViewData["Title"] = "Registrieren"; }
+
+<h1>Registrieren</h1>
+@if (!Model.CodeUsable)
+{
+    <p class="text-danger">Der Einladungscode ist ungültig, abgelaufen oder bereits verwendet.</p>
+}
+else
+{
+    <form method="post">
+        <input type="hidden" asp-for="Code" />
+        @foreach (var e in Model.Errors) { <p class="text-danger">@e</p> }
+        <div class="mb-3">
+            <label asp-for="Username" class="form-label">Benutzername</label>
+            <input asp-for="Username" class="form-control" autocomplete="username" />
+        </div>
+        <div class="mb-3">
+            <label asp-for="Password" class="form-label">Passwort (mindestens 12 Zeichen)</label>
+            <input asp-for="Password" type="password" class="form-control" autocomplete="new-password" />
+        </div>
+        <button type="submit" class="btn btn-primary">Registrieren</button>
+    </form>
+}

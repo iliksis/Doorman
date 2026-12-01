@@ -153,6 +153,59 @@ namespace Doorman.Migrations
                     b.ToTable("Grants");
                 });
 
+            modelBuilder.Entity("Doorman.Identity.Invite", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("Created")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("Expires")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("UsedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UsedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CodeHash")
+                        .IsUnique();
+
+                    b.ToTable("Invites");
+                });
+
+            modelBuilder.Entity("Doorman.Identity.InviteGrant", b =>
+                {
+                    b.Property<string>("InviteId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AppId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("InviteId", "AppId");
+
+                    b.ToTable("InviteGrants");
+                });
+
             modelBuilder.Entity("Doorman.Identity.UserSession", b =>
                 {
                     b.Property<string>("Id")
@@ -488,6 +541,15 @@ namespace Doorman.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Doorman.Identity.InviteGrant", b =>
+                {
+                    b.HasOne("Doorman.Identity.Invite", null)
+                        .WithMany("Grants")
+                        .HasForeignKey("InviteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Doorman.Identity.UserSession", b =>
                 {
                     b.HasOne("Doorman.Identity.DoormanUser", null)
@@ -546,6 +608,11 @@ namespace Doorman.Migrations
                     b.Navigation("Application");
 
                     b.Navigation("Authorization");
+                });
+
+            modelBuilder.Entity("Doorman.Identity.Invite", b =>
+                {
+                    b.Navigation("Grants");
                 });
 
             modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreApplication", b =>

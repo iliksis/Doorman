@@ -17,12 +17,12 @@ public record ImportResult(IReadOnlyList<ImportLine> Lines, IReadOnlyDictionary<
 
 /// <summary>Imports an App's user export (spec §9). Re-running is safe: existing Grants with the same Role are left alone.</summary>
 public class UserImport(UserManager<DoormanUser> users, DoormanDbContext db, GrantService grants, AuditWriter audit,
-    IOpenIddictApplicationManager apps)
+    IOpenIddictApplicationManager apps, ResetLinkService resetLinks)
 {
     private const string Actor = "cli:import-users";
     private record ExportUser(JsonElement Id, string? Username, string? DisplayName, string? Role);
 
-    public async Task<ImportResult> RunAsync(string appId, string json, bool dryRun, string baseUrl)
+    public async Task<ImportResult> RunAsync(string appId, string json, bool dryRun)
     {
         if (await apps.FindByClientIdAsync(appId) is null) throw new InvalidOperationException($"App '{appId}' doesn't exist.");
         List<ExportUser?> export;
@@ -84,7 +84,7 @@ public class UserImport(UserManager<DoormanUser> users, DoormanDbContext db, Gra
             mapping[id] = user.Id;
             // Only users who still can't sign in need a link; merged users keep their password.
             if (user.PasswordHash is null)
-                links[name] = $"{baseUrl.TrimEnd('/')}/reset?userId={Uri.EscapeDataString(user.Id)}&token={Uri.EscapeDataString(await users.GeneratePasswordResetTokenAsync(user))}";
+                links[name] = await resetLinks.CreateAsync(user);
         }
 
         }
@@ -107,10 +107,12 @@ public class UserImport(UserManager<DoormanUser> users, DoormanDbContext db, Gra
         var dryRun = args.Contains("--dry-run");
         var pos = args.Skip(1).Where(a => a != "--dry-run").ToArray();
         if (pos.Length != 2) { await @out.WriteLineAsync("Usage: import-users <app> <export.json> [--dry-run]"); return 2; }
-        var baseUrl = sp.GetRequiredService<IConfiguration>()["BaseUrl"]
-            ?? (sp.GetRequiredService<IHostEnvironment>().IsDevelopment() ? "http://localhost:8080"
-                : throw new InvalidOperationException("Set BaseUrl so Reset links point at Doorman."));
-        var result = await sp.GetRequiredService<UserImport>().RunAsync(pos[0], await File.ReadAllTextAsync(pos[1]), dryRun, baseUrl);
+        if (!dryRun && string.IsNullOrWhiteSpace(sp.GetRequiredService<IConfiguration>()["BaseUrl"]))
+        {
+            await @out.WriteLineAsync("Set BaseUrl (e.g. https://doorman.example) so Reset links are absolute.");
+            return 1;
+        }
+        var result = await sp.GetRequiredService<UserImport>().RunAsync(pos[0], await File.ReadAllTextAsync(pos[1]), dryRun);
         foreach (var l in result.Lines) await @out.WriteLineAsync($"{l.Outcome,-9} {l.Username} (app id {l.AppUserId}){(l.Detail is null ? "" : ": " + l.Detail)}");
         if (dryRun) return result.HasConflicts ? 1 : 0;
         foreach (var (name, link) in result.ResetLinks) await @out.WriteLineAsync($"Reset link for {name}: {link}");
