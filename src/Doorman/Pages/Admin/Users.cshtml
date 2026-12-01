@@ -7,7 +7,7 @@
     var visible = Model.Visible.ToList();
 }
 <h1>Users</h1>
-<p class="text-muted">Manage who can sign in and who administers Doorman.</p>
+<p class="text-muted">Manage who can sign in and who administers Doorman</p>
 @if (Model.Error is not null) { <div class="alert alert-danger" role="alert">@Model.Error</div> }
 
 <form method="get" class="users-tools">
@@ -30,7 +30,7 @@
                 <a class="users-name" asp-page="User" asp-route-id="@u.Id" title="@name">@name</a>
                 <small>
                     @if (u.IsAdmin) { <span class="users-bg ad">Admin</span> }
-                    <span class="users-bg @(u.IsDeactivated ? "off" : "ok")">@(u.IsDeactivated ? "Deactivated" : "Active")</span>
+                    @if (u.IsDeactivated) { <span class="users-bg off">Deactivated</span> }
                 </small>
             </span>
             <div class="dropdown">

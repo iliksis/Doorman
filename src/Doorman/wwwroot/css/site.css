@@ -162,7 +162,7 @@ a.home-stat:hover { box-shadow: inset 0 0 0 1px var(--brass); color: var(--text)
 .users-av { width: 40px; height: 40px; border-radius: 50%; background: #f1dfc0; color: var(--sb); display: grid; place-items: center; font-weight: 600; font-size: 14px; flex: none; }
 .users-av.off { background: #eee; color: #888; }
 .users-who { flex: 1; min-width: 0; }
-.users-who small { display: flex; gap: 6px; align-items: center; margin-top: 2px; }
+.users-who small { display: flex; gap: 6px; align-items: center; min-height: 20px; margin-top: 2px; }
 .users-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sb); font-weight: 600; text-decoration: none; }
 .users-name:hover { text-decoration: underline; }
 .users-bg { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }

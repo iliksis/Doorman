@@ -2,7 +2,7 @@
 @model Doorman.Pages.Admin.Apps.IndexModel
 @{ ViewData["Title"] = "Apps"; }
 <h1>Apps</h1>
-<p class="text-muted">@(Model.AppIds.Count == 0 ? "Nothing registered yet." : $"{Model.AppIds.Count} registered")</p>
+<p class="text-muted">@(Model.AppIds.Count == 0 ? "Nothing registered yet" : $"{Model.AppIds.Count} registered")</p>
 @if (Model.Error is not null) { <div class="alert alert-danger" role="alert">@Model.Error</div> }
 @if (Model.CreatedApp is not null)
 {
@@ -22,7 +22,7 @@
     <div class="wiz-dots" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
     <fieldset data-step>
         <h2>Name your app</h2>
-        <p class="text-muted">The Client ID is what the app uses to identify itself.</p>
+        <p class="text-muted">The Client ID is what the app uses to identify itself</p>
         <div class="mb-3"><label class="form-label" for="clientId">Client ID</label>
             <input class="form-control" id="clientId" name="clientId" value="@Model.FormClientId" required pattern="[A-Za-z0-9._\-]{1,64}" autocomplete="off" />
             <div class="form-text">Letters, digits, . _ - (max 64)</div></div>
@@ -36,7 +36,7 @@
     </fieldset>
     <fieldset data-step>
         <h2>What kind of app?</h2>
-        <p class="text-muted">This decides whether it gets a client secret.</p>
+        <p class="text-muted">This decides whether it gets a client secret</p>
         <div class="wiz-types mb-3">
             <label class="wiz-opt"><input type="radio" name="confidential" value="true" checked="@Model.FormConfidential" /><b>Confidential</b><small>Server-side app, gets a secret</small></label>
             <label class="wiz-opt"><input type="radio" name="confidential" value="false" checked="@(!Model.FormConfidential)" /><b>Public</b><small>Browser or mobile, no secret</small></label>

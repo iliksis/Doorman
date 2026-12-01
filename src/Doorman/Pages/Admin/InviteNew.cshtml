@@ -26,14 +26,14 @@
 else
 {
     <h1>Neue Einladung</h1>
-    <p class="text-muted">Wähle, worauf die eingeladene Person Zugriff bekommt.</p>
+    <p class="text-muted">Wähle, worauf die eingeladene Person Zugriff bekommt</p>
     @if (Model.Error is { } err) { <div class="alert alert-danger" role="alert">@err</div> }
     <form method="post" class="inv-cols" data-builder
           data-roles="@JsonSerializer.Serialize(Model.AppRoles)" data-chosen="@JsonSerializer.Serialize(chosen)">
         <input type="hidden" name="Days" value="@Model.Days" data-days />
         <div class="inv-pn">
             <h2>Zugriff</h2>
-            <p class="text-muted">Füge für jede App eine Rolle hinzu.</p>
+            <p class="text-muted">Füge für jede App eine Rolle hinzu</p>
             <div data-rows></div>
             <button type="button" class="btn btn-sm btn-outline-secondary" data-add>+ Zugriff hinzufügen</button>
         </div>
