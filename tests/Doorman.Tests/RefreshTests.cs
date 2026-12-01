@@ -20,7 +20,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
     private readonly DoormanFactory _f;
     public RefreshTests(DoormanFactory f) => _f = f;
 
-    private async Task<(HttpClient C, string Refresh, string UserId, string IdToken)> SignInAsync()
+    private async Task<(HttpClient C, string Refresh, string UserId, string IdToken)> SignInAsync(string? role = "EDITOR", string clientId = "rapp")
     {
         var name = $"user{Guid.NewGuid():N}";
         string userId;
@@ -31,10 +31,10 @@ public class RefreshTests : IClassFixture<DoormanFactory>
             Assert.True((await users.CreateAsync(u, Password)).Succeeded);
             userId = u.Id;
             var apps = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
-            if (await apps.FindByClientIdAsync("rapp") is null)
+            if (await apps.FindByClientIdAsync(clientId) is null)
                 await apps.CreateAsync(new OpenIddictApplicationDescriptor
                 {
-                    ClientId = "rapp", ClientSecret = "s3cret", RedirectUris = { new Uri(Redirect) },
+                    ClientId = clientId, ClientSecret = "s3cret", RedirectUris = { new Uri(Redirect) },
                     Permissions =
                     {
                         OpenIddictConstants.Permissions.Endpoints.Authorization, OpenIddictConstants.Permissions.Endpoints.Token,
@@ -44,12 +44,20 @@ public class RefreshTests : IClassFixture<DoormanFactory>
                         OpenIddictConstants.Permissions.ResponseTypes.Code, OpenIddictConstants.Permissions.Scopes.Profile, "scp:offline_access",
                     },
                 });
+            if (role is not null)
+            {
+                var grants = scope.ServiceProvider.GetRequiredService<GrantService>();
+                var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
+                foreach (var rn in new[] { "EDITOR", "ADMIN" })
+                    if (!await db.AppRoles.AnyAsync(x => x.AppId == clientId && x.Name == rn)) await grants.CreateRoleAsync(clientId, rn, "test");
+                await grants.SetGrantAsync(userId, clientId, role, "test");
+            }
         }
         static string B64(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var verifier = B64(RandomNumberGenerator.GetBytes(32));
         var challenge = B64(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         var c = _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        var r = await c.GetAsync("/connect/authorize?client_id=rapp&response_type=code&scope=openid%20profile%20offline_access" +
+        var r = await c.GetAsync($"/connect/authorize?client_id={clientId}&response_type=code&scope=openid%20profile%20offline_access" +
             $"&redirect_uri={Uri.EscapeDataString(Redirect)}&code_challenge={challenge}&code_challenge_method=S256");
         var loginUrl = r.Headers.Location!.OriginalString;
         var page = await c.GetStringAsync(loginUrl);
@@ -58,19 +66,21 @@ public class RefreshTests : IClassFixture<DoormanFactory>
         r = await c.PostAsync(loginUrl, new FormUrlEncodedContent(new Dictionary<string, string>
             { ["Username"] = name, ["Password"] = Password, ["ReturnUrl"] = returnUrl, ["__RequestVerificationToken"] = token }));
         r = await c.GetAsync(r.Headers.Location!.OriginalString);
-        var code = System.Web.HttpUtility.ParseQueryString(r.Headers.Location!.Query)["code"]!;
+        var query = System.Web.HttpUtility.ParseQueryString(r.Headers.Location!.Query);
+        if (role is null) return (c, query["error"]!, userId, "");
+        var code = query["code"]!;
         var res = await c.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "authorization_code", ["code"] = code, ["redirect_uri"] = Redirect,
-            ["client_id"] = "rapp", ["client_secret"] = "s3cret", ["code_verifier"] = verifier,
+            ["client_id"] = clientId, ["client_secret"] = "s3cret", ["code_verifier"] = verifier,
         }));
         var json = JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement;
         return (c, json.GetProperty("refresh_token").GetString()!, userId, json.GetProperty("id_token").GetString()!);
     }
 
-    private static Task<HttpResponseMessage> Refresh(HttpClient c, string refresh) =>
+    private static Task<HttpResponseMessage> Refresh(HttpClient c, string refresh, string clientId = "rapp") =>
         c.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
-            { ["grant_type"] = "refresh_token", ["refresh_token"] = refresh, ["client_id"] = "rapp", ["client_secret"] = "s3cret" }));
+            { ["grant_type"] = "refresh_token", ["refresh_token"] = refresh, ["client_id"] = clientId, ["client_secret"] = "s3cret" }));
 
     private async Task AssertRejected(HttpClient c, string refresh, string reason)
     {
@@ -177,5 +187,70 @@ public class RefreshTests : IClassFixture<DoormanFactory>
         Assert.Equal(0, await tokens.CountAsync());
         await scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>().PruneAsync(future);
         Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>().CountAsync());
+    }
+
+    private static string[] Roles(string idToken)
+    {
+        var p = idToken.Split('.')[1].Replace('-', '+').Replace('_', '/');
+        var json = JsonDocument.Parse(Convert.FromBase64String(p.PadRight(p.Length + (4 - p.Length % 4) % 4, '='))).RootElement;
+        return json.GetProperty("roles").EnumerateArray().Select(e => e.GetString()!).ToArray();
+    }
+
+    private static async Task<string> IdToken(HttpResponseMessage res) =>
+        JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("id_token").GetString()!;
+
+    [Fact]
+    public async Task Authorize_without_a_grant_is_access_denied()
+    {
+        var (_, error, _, _) = await SignInAsync(role: null);
+        Assert.Equal("access_denied", error);
+    }
+
+    [Fact]
+    public async Task Token_holds_only_the_apps_role_and_a_changed_role_shows_on_refresh()
+    {
+        var (c, refresh, userId, idToken) = await SignInAsync("EDITOR");
+        Assert.Equal(["EDITOR"], Roles(idToken));
+        using (var scope = _f.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<GrantService>().SetGrantAsync(userId, "rapp", "ADMIN", "test");
+        var res = await Refresh(c, refresh);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal(["ADMIN"], Roles(await IdToken(res)));
+    }
+
+    [Fact]
+    public async Task Removed_grant_fails_the_next_refresh_and_revokes_the_authorization()
+    {
+        var (c, refresh, userId, _) = await SignInAsync();
+        using (var scope = _f.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<GrantService>().RemoveGrantAsync(userId, "rapp", "test");
+        var res = await Refresh(c, refresh);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Contains("invalid_grant", await res.Content.ReadAsStringAsync());
+        using var s2 = _f.Services.CreateScope();
+        var db = s2.ServiceProvider.GetRequiredService<DoormanDbContext>();
+        Assert.Contains(await db.AuditEvents.Where(e => e.EventType == "grant.removed").ToListAsync(), e => e.UserId == userId);
+    }
+
+    [Fact]
+    public async Task Deleting_an_app_removes_its_grants_and_roles_and_revokes_tokens()
+    {
+        var (c, refresh, userId, _) = await SignInAsync(clientId: "doomed");
+        using (var scope = _f.Services.CreateScope())
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<GrantService>().DeleteAppAsync("doomed", "test"));
+        using var s2 = _f.Services.CreateScope();
+        var db = s2.ServiceProvider.GetRequiredService<DoormanDbContext>();
+        Assert.False(await db.Grants.AnyAsync(g => g.AppId == "doomed"));
+        Assert.False(await db.AppRoles.AnyAsync(r => r.AppId == "doomed"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Refresh(c, refresh, "doomed")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_role_in_use_cannot_be_deleted()
+    {
+        var (_, _, _, _) = await SignInAsync();
+        using var scope = _f.Services.CreateScope();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            scope.ServiceProvider.GetRequiredService<GrantService>().DeleteRoleAsync("rapp", "EDITOR", "test"));
     }
 }

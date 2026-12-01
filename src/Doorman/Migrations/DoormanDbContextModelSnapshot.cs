@@ -47,6 +47,19 @@ namespace Doorman.Migrations
                     b.ToTable("AuditEvents");
                 });
 
+            modelBuilder.Entity("Doorman.Identity.AppRole", b =>
+                {
+                    b.Property<string>("AppId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("AppId", "Name");
+
+                    b.ToTable("AppRoles");
+                });
+
             modelBuilder.Entity("Doorman.Identity.DoormanUser", b =>
                 {
                     b.Property<string>("Id")
@@ -119,6 +132,25 @@ namespace Doorman.Migrations
                         .HasDatabaseName("UserNameIndex");
 
                     b.ToTable("AspNetUsers", (string)null);
+                });
+
+            modelBuilder.Entity("Doorman.Identity.Grant", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AppId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("UserId", "AppId");
+
+                    b.HasIndex("AppId", "Role");
+
+                    b.ToTable("Grants");
                 });
 
             modelBuilder.Entity("Doorman.Identity.UserSession", b =>
@@ -439,6 +471,21 @@ namespace Doorman.Migrations
                     b.HasIndex("ApplicationId", "Status", "Subject", "Type");
 
                     b.ToTable("OpenIddictTokens", (string)null);
+                });
+
+            modelBuilder.Entity("Doorman.Identity.Grant", b =>
+                {
+                    b.HasOne("Doorman.Identity.DoormanUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Doorman.Identity.AppRole", null)
+                        .WithMany()
+                        .HasForeignKey("AppId", "Role")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Doorman.Identity.UserSession", b =>

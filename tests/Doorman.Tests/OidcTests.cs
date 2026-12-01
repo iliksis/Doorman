@@ -41,6 +41,9 @@ public class OidcTests : IClassFixture<DoormanFactory>
                     OpenIddictConstants.Permissions.Scopes.Profile, "scp:offline_access",
                 },
             });
+            var grants = scope.ServiceProvider.GetRequiredService<GrantService>();
+            await grants.CreateRoleAsync("testapp", "USER", "test");
+            await grants.SetGrantAsync(userId, "testapp", "USER", "test");
         }
 
         var verifier = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
