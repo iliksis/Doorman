@@ -246,5 +246,6 @@ a.home-stat:hover { box-shadow: inset 0 0 0 1px var(--brass); color: var(--text)
 .inv-ok code { display: block; margin: 14px 0 10px; padding: 12px; background: #fff; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); overflow-wrap: anywhere; text-align: left; color: #171717; }
 .inv-ok .inv-gr { justify-content: center; margin: 12px 0 4px; }
 .inv-ok .inv-bt { justify-content: center; }
+.inv-none { margin: 0; padding: 24px; background: #fff; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
 .inv-check { width: 48px; height: 48px; border-radius: 50%; background: #e3f1e6; color: #1d6b3a; display: grid; place-items: center; margin: 0 auto 12px; font-size: 24px; }
 @media (max-width: 900px) { .inv-cols { grid-template-columns: 1fr; } .inv-side { position: static; } }
