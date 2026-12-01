@@ -21,6 +21,14 @@ sealed class FakeDoorman(FakeTimeProvider time) : HttpMessageHandler
     readonly RsaSecurityKey _key = new(RSA.Create(2048)) { KeyId = "k1" };
     public string Nonce = "";
     public List<string> TokenRequests = [];
+    public string[] Roles = ["admin"];
+    public string Name = "Ada";
+    public bool RefreshWithIdToken = true;
+    public string Audience = "workboard";
+    /// <summary>When set, refresh grants get this response instead of new tokens.</summary>
+    public Func<HttpResponseMessage>? RefreshFailure;
+    public Task? RefreshGate;
+    int _refreshes;
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
     {
@@ -39,15 +47,25 @@ sealed class FakeDoorman(FakeTimeProvider time) : HttpMessageHandler
                 JsonSerializer.Serialize(new { keys = new[] { JsonWebKeyConverter.ConvertFromRSASecurityKey(_key) } }), System.Text.Encoding.UTF8, "application/json") };
         if (path == "/connect/token")
         {
-            TokenRequests.Add(await req.Content!.ReadAsStringAsync(ct));
+            var form = await req.Content!.ReadAsStringAsync(ct);
+            TokenRequests.Add(form);
+            var refresh = form.Contains("grant_type=refresh_token");
+            if (refresh && RefreshGate is { } gate) await gate;
+            if (refresh && RefreshFailure is { } fail) return fail();
             var now = time.GetUtcNow().UtcDateTime;
             var idToken = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
             {
-                Issuer = Issuer, Audience = "workboard", IssuedAt = now, NotBefore = now, Expires = now.AddMinutes(5),
-                Claims = new Dictionary<string, object> { ["sub"] = "u1", ["name"] = "Ada", ["roles"] = new[] { "admin" }, ["nonce"] = Nonce },
+                Issuer = Issuer, Audience = Audience, IssuedAt = now, NotBefore = now, Expires = now.AddMinutes(5),
+                Claims = new Dictionary<string, object> { ["sub"] = "u1", ["name"] = Name, ["roles"] = Roles, ["nonce"] = Nonce },
                 SigningCredentials = new SigningCredentials(_key, SecurityAlgorithms.RsaSha256),
             });
-            return Json(new { access_token = "at-secret", refresh_token = "rt-secret", id_token = idToken, token_type = "Bearer", expires_in = 300 });
+            if (!refresh) return Json(new { access_token = "at-secret", refresh_token = "rt-secret", id_token = idToken, token_type = "Bearer", expires_in = 300 });
+            var n = Interlocked.Increment(ref _refreshes);
+            return Json(new Dictionary<string, object?>
+            {
+                ["access_token"] = $"at-{n}", ["refresh_token"] = $"rt-{n}", ["token_type"] = "Bearer", ["expires_in"] = 300,
+                ["id_token"] = RefreshWithIdToken ? idToken : null,
+            });
         }
         return new(HttpStatusCode.NotFound);
     }
@@ -208,6 +226,165 @@ public class SignInTests : IAsyncLifetime
         var res = await SignIn(Uri.EscapeDataString(returnUrl));
 
         Assert.Equal("/", res.Headers.Location!.OriginalString);
+    }
+
+    // --- refresh ---
+
+    async Task<string> StoredTicket() => System.Text.Encoding.Latin1.GetString(Convert.FromBase64String(_store.Values.Single()));
+    int Refreshes => _doorman.TokenRequests.Count(r => r.Contains("grant_type=refresh_token"));
+    static HttpResponseMessage Error(HttpStatusCode code, string error) =>
+        new(code) { Content = new StringContent($"{{\"error\":\"{error}\"}}", System.Text.Encoding.UTF8, "application/json") };
+
+    [Fact]
+    public async Task Refresh_happens_only_once_the_access_token_has_expired()
+    {
+        await SignIn();
+
+        _time.Advance(TimeSpan.FromSeconds(299));
+        Assert.Equal(HttpStatusCode.OK, (await Get("/auth/user")).StatusCode);
+        Assert.Equal(0, Refreshes);
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(HttpStatusCode.OK, (await Get("/auth/user")).StatusCode);
+        Assert.Equal(1, Refreshes);
+        var form = _doorman.TokenRequests.Last();
+        Assert.Contains("refresh_token=rt-secret", form);
+        Assert.Contains("client_secret=s3cret", form);
+        Assert.Contains("at-1", await StoredTicket());
+        Assert.DoesNotContain("at-secret", await StoredTicket());
+
+        await Get("/auth/user"); // fresh again: no second refresh
+        Assert.Equal(1, Refreshes);
+    }
+
+    [Fact]
+    public async Task Refresh_overwrites_name_and_roles_through_the_user_hook()
+    {
+        await SignIn();
+        _doorman.Roles = ["member"];
+        _doorman.Name = "Ada L.";
+        _time.Advance(TimeSpan.FromMinutes(6));
+
+        var json = JsonDocument.Parse(await (await Get("/auth/user")).Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("Ada L.", json.GetProperty("name").GetString());
+        Assert.Equal(["member"], json.GetProperty("roles").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal(2, _hookCalls.Count);
+        Assert.Equal("local-7", await (await Get("/api/me")).Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Refresh_without_an_id_token_skips_the_hook_and_keeps_the_roles()
+    {
+        await SignIn();
+        _doorman.RefreshWithIdToken = false;
+        _time.Advance(TimeSpan.FromMinutes(6));
+
+        var json = JsonDocument.Parse(await (await Get("/auth/user")).Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("admin", json.GetProperty("roles")[0].GetString());
+        Assert.Single(_hookCalls);
+        Assert.Contains("at-1", await StoredTicket());
+    }
+
+    [Fact]
+    public async Task Invalid_grant_deletes_the_app_session()
+    {
+        await SignIn();
+        _doorman.RefreshFailure = () => Error(HttpStatusCode.BadRequest, "invalid_grant");
+        _time.Advance(TimeSpan.FromMinutes(6));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Get("/auth/user")).StatusCode);
+        Assert.Equal(0, _store.Count);
+        Assert.Empty(_jar);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, "server_error")]
+    [InlineData(HttpStatusCode.Unauthorized, "invalid_client")]
+    public async Task Other_failures_return_503_and_keep_the_session(HttpStatusCode code, string error)
+    {
+        await SignIn();
+        _doorman.RefreshFailure = () => Error(code, error);
+        _time.Advance(TimeSpan.FromMinutes(6));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Get("/auth/user")).StatusCode);
+        Assert.Equal(1, _store.Count);
+
+        _doorman.RefreshFailure = null; // Doorman recovers: the same session works again
+        Assert.Equal(HttpStatusCode.OK, (await Get("/auth/user")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_transport_error_returns_503_and_keeps_the_session()
+    {
+        await SignIn();
+        _doorman.RefreshFailure = () => throw new HttpRequestException("down");
+        _time.Advance(TimeSpan.FromMinutes(6));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Get("/auth/user")).StatusCode);
+        Assert.Equal(1, _store.Count);
+    }
+
+    [Fact]
+    public async Task New_tokens_are_saved_even_when_the_user_hook_throws()
+    {
+        await SignIn();
+        _hookThrows = true;
+        _time.Advance(TimeSpan.FromMinutes(6));
+
+        await Assert.ThrowsAnyAsync<Exception>(() => Get("/auth/user"));
+        Assert.Contains("rt-1", await StoredTicket());
+    }
+
+    [Fact]
+    public async Task A_failed_user_hook_is_retried_on_the_next_request_without_another_refresh()
+    {
+        await SignIn();
+        _doorman.Roles = ["member"];
+        _hookThrows = true;
+        _time.Advance(TimeSpan.FromMinutes(6));
+        await Assert.ThrowsAnyAsync<Exception>(() => Get("/auth/user"));
+
+        _hookThrows = false;
+        var json = JsonDocument.Parse(await (await Get("/auth/user")).Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("member", json.GetProperty("roles")[0].GetString());
+        Assert.Equal(1, Refreshes);
+        Assert.Equal(2, _hookCalls.Count);
+    }
+
+    [Fact]
+    public async Task An_invalid_id_token_returns_503_but_keeps_the_rotated_tokens()
+    {
+        await SignIn();
+        _doorman.Audience = "someone-else";
+        _time.Advance(TimeSpan.FromMinutes(6));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Get("/auth/user")).StatusCode);
+        Assert.Contains("rt-1", await StoredTicket());
+
+        // The stored ID token is retried, not refreshed again; once it expires the next refresh uses the saved rt-1.
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Get("/auth/user")).StatusCode);
+        Assert.Equal(1, Refreshes);
+        _doorman.Audience = "workboard";
+        _time.Advance(TimeSpan.FromMinutes(6));
+        Assert.Equal(HttpStatusCode.OK, (await Get("/auth/user")).StatusCode);
+        Assert.Contains("refresh_token=rt-1", _doorman.TokenRequests.Last());
+    }
+
+    [Fact]
+    public async Task Concurrent_requests_trigger_exactly_one_refresh()
+    {
+        await SignIn();
+        var gate = new TaskCompletionSource();
+        _doorman.RefreshGate = gate.Task;
+        _time.Advance(TimeSpan.FromMinutes(6));
+
+        var calls = Enumerable.Range(0, 5).Select(_ => Get("/auth/user")).ToList();
+        while (Refreshes == 0) await Task.Delay(10); // the first request is in the flight, held at the gate
+        await Task.Delay(50); // let the others pile up; any that arrive later find the ticket already fresh
+        gate.SetResult();
+
+        Assert.All(await Task.WhenAll(calls), r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        Assert.Equal(1, Refreshes);
     }
 
     sealed class UserComparer : IEqualityComparer<DoormanUser>
