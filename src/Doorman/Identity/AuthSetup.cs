@@ -24,7 +24,9 @@ public static class AuthSetup
             o.Lockout.MaxFailedAccessAttempts = 5;
             o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
             o.Lockout.AllowedForNewUsers = true;
-        }).AddEntityFrameworkStores<DoormanDbContext>().AddSignInManager();
+        }).AddEntityFrameworkStores<DoormanDbContext>().AddSignInManager()
+            .AddDefaultTokenProviders();
+        services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = ResetLinkService.Lifetime);
 
         services.AddAuthentication(Scheme).AddCookie(Scheme, o =>
         {
@@ -54,6 +56,8 @@ public static class AuthSetup
                 o.Cookie.SecurePolicy = e.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always);
 
         services.AddScoped<SessionService>();
+        services.AddScoped<ResetLinkService>();
+        services.AddScoped<UserAdminService>();
         services.AddScoped<IAuthorizationHandler, AdminHandler>();
         services.AddAuthorizationBuilder()
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())

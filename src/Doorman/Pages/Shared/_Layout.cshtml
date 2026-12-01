@@ -35,6 +35,7 @@
                         </li>
                         @if (User.Identity?.IsAuthenticated == true && (await AuthorizationService.AuthorizeAsync(User, null, "Admin")).Succeeded)
                         {
+                            <li class="nav-item"><a class="nav-link text-dark" asp-page="/Admin/Users">Users</a></li>
                             <li class="nav-item"><a class="nav-link text-dark" asp-page="/Admin/Audit">Audit log</a></li>
                         }
                     </ul>
