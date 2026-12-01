@@ -18,13 +18,13 @@
 </div>
 
 <ul class="nav nav-tabs acct-tabs" role="tablist">
-    <li class="nav-item"><button type="button" class="nav-link@Active("password")" data-bs-toggle="tab" data-bs-target="#tab-password" role="tab">Sicherheit</button></li>
-    <li class="nav-item"><button type="button" class="nav-link@Active("sessions")" data-bs-toggle="tab" data-bs-target="#tab-sessions" role="tab">Sitzungen (@Model.Sessions.Count)</button></li>
-    <li class="nav-item"><button type="button" class="nav-link@Active("apps")" data-bs-toggle="tab" data-bs-target="#tab-apps" role="tab">Apps</button></li>
+    <li class="nav-item"><button type="button" class="nav-link@(Active("password"))" data-bs-toggle="tab" data-bs-target="#tab-password" role="tab">Sicherheit</button></li>
+    <li class="nav-item"><button type="button" class="nav-link@(Active("sessions"))" data-bs-toggle="tab" data-bs-target="#tab-sessions" role="tab">Sitzungen (@Model.Sessions.Count)</button></li>
+    <li class="nav-item"><button type="button" class="nav-link@(Active("apps"))" data-bs-toggle="tab" data-bs-target="#tab-apps" role="tab">Apps</button></li>
 </ul>
 
 <div class="tab-content acct-pane">
-    <div class="tab-pane fade@Pane("password")" id="tab-password" role="tabpanel">
+    <div class="tab-pane fade@(Pane("password"))" id="tab-password" role="tabpanel">
         <h2>Passwort ändern</h2>
         <form method="post" asp-page-handler="Password" class="acct-form">
             @if (Model.Message is { } m) { <p class="text-success">@m</p> }
@@ -42,7 +42,7 @@
         </form>
     </div>
 
-    <div class="tab-pane fade@Pane("sessions")" id="tab-sessions" role="tabpanel">
+    <div class="tab-pane fade@(Pane("sessions"))" id="tab-sessions" role="tabpanel">
         @foreach (var s in Model.Sessions)
         {
             <div class="acct-sess">
@@ -60,7 +60,7 @@
         }
     </div>
 
-    <div class="tab-pane fade@Pane("apps")" id="tab-apps" role="tabpanel">
+    <div class="tab-pane fade@(Pane("apps"))" id="tab-apps" role="tabpanel">
         <p class="mb-0">Noch keine Apps.</p>
     </div>
 </div>

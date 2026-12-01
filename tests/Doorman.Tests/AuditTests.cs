@@ -65,6 +65,16 @@ public class AuditTests : IClassFixture<DoormanFactory>
     }
 
     [Fact]
+    public async Task Account_page_renders_its_tabs()
+    {
+        var html = await (await SignedIn(false)).GetStringAsync("/account");
+        Assert.DoesNotContain("@Active", html); // a Razor call inside an attribute once rendered as literal text
+        Assert.DoesNotContain("@Pane", html);
+        Assert.Contains("nav-link active", html);
+        Assert.Contains("tab-pane fade active show", html);
+    }
+
+    [Fact]
     public async Task Admin_can_search_with_the_query_box()
     {
         var c = await SignedIn(true);

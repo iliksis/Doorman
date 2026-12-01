@@ -5,9 +5,9 @@
 }
 
 <div class="home-hero">
-    <h1>Willkommen zurück, @User.Identity?.Name</h1>
+    <h1>Übersicht</h1>
     <p>
-        @if (Model.SignedInSince is { } since) { <text>Angemeldet seit @since.ToString("dd.MM.yyyy HH:mm") UTC · </text> }
+        @User.Identity?.Name · @if (Model.SignedInSince is { } since) { <text>Angemeldet seit @since.ToString("dd.MM.yyyy HH:mm") UTC · </text> }
         @Model.SessionCount aktive @(Model.SessionCount == 1 ? "Sitzung" : "Sitzungen")
     </p>
     <a class="go" asp-page="/Account/Manage">Konto verwalten</a>
