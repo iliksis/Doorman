@@ -253,4 +253,15 @@ public class RefreshTests : IClassFixture<DoormanFactory>
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             scope.ServiceProvider.GetRequiredService<GrantService>().DeleteRoleAsync("rapp", "EDITOR", "test"));
     }
+
+    [Fact]
+    public async Task Roles_and_grants_reject_unknown_apps_users_and_roles()
+    {
+        var (_, _, userId, _) = await SignInAsync();
+        using var scope = _f.Services.CreateScope();
+        var g = scope.ServiceProvider.GetRequiredService<GrantService>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => g.CreateRoleAsync("nope", "X", "test"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => g.SetGrantAsync("nobody", "rapp", "EDITOR", "test"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => g.DeleteRoleAsync("rapp", "NOPE", "test"));
+    }
 }

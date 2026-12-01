@@ -78,7 +78,7 @@ public static class OidcSetup
         var sid = cookie.Principal!.FindFirstValue(AuthSetup.SessionClaim)!;
         var user = (await users.FindByIdAsync(cookie.Principal.FindFirstValue(ClaimTypes.NameIdentifier)!))!;
         var app = (await apps.FindByClientIdAsync(request.ClientId!))!; // the server already validated the client
-        // Spec ง3: no Grant, no access.
+        // Spec ยง3: no Grant, no access.
         if (!await db.Grants.AnyAsync(g => g.UserId == user.Id && g.AppId == request.ClientId))
             return Results.Forbid(Denied("access_denied", "You have no access to this App."), [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
 
@@ -136,7 +136,7 @@ public static class OidcSetup
                     [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
             }
         }
-        // Spec ง3: the Grant must still exist; the roles claim is rebuilt from it on every code exchange and refresh.
+        // Spec ยง3: the Grant must still exist; the roles claim is rebuilt from it on every code exchange and refresh.
         var sub = principal.GetClaim(Claims.Subject);
         var role = await db.Grants.Where(g => g.UserId == sub && g.AppId == request.ClientId).Select(g => g.Role).FirstOrDefaultAsync();
         if (role is null)

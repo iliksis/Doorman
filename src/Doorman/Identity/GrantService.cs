@@ -12,6 +12,7 @@ public class GrantService(DoormanDbContext db, AuditWriter audit, IOpenIddictApp
     public async Task CreateRoleAsync(string appId, string name, string actorId)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Role name is required.", nameof(name));
+        if (await apps.FindByClientIdAsync(appId) is null) throw new InvalidOperationException($"App '{appId}' doesn't exist.");
         if (await db.AppRoles.AnyAsync(r => r.AppId == appId && r.Name == name))
             throw new InvalidOperationException($"Role '{name}' already exists.");
         db.AppRoles.Add(new AppRole { AppId = appId, Name = name });
@@ -24,7 +25,8 @@ public class GrantService(DoormanDbContext db, AuditWriter audit, IOpenIddictApp
         if (await db.Grants.AnyAsync(g => g.AppId == appId && g.Role == name))
             throw new InvalidOperationException($"Role '{name}' is still granted to users.");
         // Open Invites will block this too once they exist (#20).
-        await db.AppRoles.Where(r => r.AppId == appId && r.Name == name).ExecuteDeleteAsync();
+        if (await db.AppRoles.Where(r => r.AppId == appId && r.Name == name).ExecuteDeleteAsync() == 0)
+            throw new InvalidOperationException($"Role '{name}' doesn't exist in App '{appId}'.");
         await audit.WriteAsync("role.deleted", appId: appId, details: new { role = name, actorId });
     }
 
@@ -33,6 +35,7 @@ public class GrantService(DoormanDbContext db, AuditWriter audit, IOpenIddictApp
     {
         if (!await db.AppRoles.AnyAsync(r => r.AppId == appId && r.Name == role))
             throw new InvalidOperationException($"Role '{role}' doesn't exist in App '{appId}'.");
+        if (!await db.Users.AnyAsync(u => u.Id == userId)) throw new InvalidOperationException($"User '{userId}' doesn't exist.");
         var grant = await db.Grants.FindAsync(userId, appId);
         var previous = grant?.Role;
         if (grant is null) db.Grants.Add(new Grant { UserId = userId, AppId = appId, Role = role });
