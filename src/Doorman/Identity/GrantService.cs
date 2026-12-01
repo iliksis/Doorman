@@ -9,6 +9,46 @@ namespace Doorman.Identity;
 public class GrantService(DoormanDbContext db, AuditWriter audit, IOpenIddictApplicationManager apps,
     IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens)
 {
+    /// <summary>Registers an App. Returns the client secret (shown once, stored hashed), or null for a public client.</summary>
+    public async Task<string?> CreateAppAsync(string clientId, string displayName, IEnumerable<string> redirectUris, bool confidential, string actorId)
+    {
+        if (string.IsNullOrWhiteSpace(clientId)) throw new ArgumentException("Client ID is required.", nameof(clientId));
+        if (await apps.FindByClientIdAsync(clientId) is not null) throw new InvalidOperationException($"App '{clientId}' already exists.");
+        var d = new OpenIddictApplicationDescriptor
+        {
+            ClientId = clientId, DisplayName = string.IsNullOrWhiteSpace(displayName) ? clientId : displayName,
+            ClientType = confidential ? OpenIddictConstants.ClientTypes.Confidential : OpenIddictConstants.ClientTypes.Public,
+            Permissions =
+            {
+                OpenIddictConstants.Permissions.Endpoints.Authorization, OpenIddictConstants.Permissions.Endpoints.Token,
+                OpenIddictConstants.Permissions.GrantTypes.AuthorizationCode, OpenIddictConstants.Permissions.GrantTypes.RefreshToken,
+                OpenIddictConstants.Permissions.ResponseTypes.Code, OpenIddictConstants.Permissions.Scopes.Profile, "scp:offline_access",
+            },
+        };
+        foreach (var u in redirectUris)
+            d.RedirectUris.Add(Uri.TryCreate(u, UriKind.Absolute, out var uri) ? uri : throw new InvalidOperationException($"'{u}' is not an absolute URI."));
+        if (d.RedirectUris.Count == 0) throw new InvalidOperationException("At least one redirect URI is required.");
+        var secret = confidential ? NewSecret() : null;
+        d.ClientSecret = secret;
+        await apps.CreateAsync(d);
+        await audit.WriteAsync("app.created", appId: clientId, details: new { confidential, actorId });
+        return secret;
+    }
+
+    /// <summary>Replaces the client secret of a confidential App and returns the new one (shown once).</summary>
+    public async Task<string> RenewSecretAsync(string appId, string actorId)
+    {
+        var app = await apps.FindByClientIdAsync(appId) ?? throw new InvalidOperationException($"App '{appId}' doesn't exist.");
+        if (!await apps.HasClientTypeAsync(app, OpenIddictConstants.ClientTypes.Confidential))
+            throw new InvalidOperationException("Public clients have no secret.");
+        var secret = NewSecret();
+        await apps.UpdateAsync(app, secret);
+        await audit.WriteAsync("app.secret.renewed", appId: appId, details: new { actorId });
+        return secret;
+    }
+
+    private static string NewSecret() => Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+
     public async Task CreateRoleAsync(string appId, string name, string actorId)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Role name is required.", nameof(name));

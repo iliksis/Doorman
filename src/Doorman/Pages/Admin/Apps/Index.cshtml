@@ -1,0 +1,24 @@
+@page "/admin/apps"
+@model Doorman.Pages.Admin.Apps.IndexModel
+@{ ViewData["Title"] = "Apps"; }
+<h1>Apps</h1>
+@if (Model.Error is not null) { <div class="alert alert-danger">@Model.Error</div> }
+@if (Model.CreatedApp is not null)
+{
+    <div class="alert alert-success">
+        App <strong>@Model.CreatedApp</strong> created.
+        @if (Model.NewSecret is not null) { <text>Client secret (shown only once): <code id="secret">@Model.NewSecret</code></text> }
+        else { <text>Public client: no secret.</text> }
+    </div>
+}
+<ul>
+@foreach (var id in Model.AppIds) { <li><a asp-page="Details" asp-route-id="@id">@id</a></li> }
+</ul>
+<h2>Create an App</h2>
+<form method="post">
+    <div class="mb-2"><label class="form-label">Client ID</label><input class="form-control" name="clientId" required /></div>
+    <div class="mb-2"><label class="form-label">Display name</label><input class="form-control" name="displayName" /></div>
+    <div class="mb-2"><label class="form-label">Redirect URIs (one per line)</label><textarea class="form-control" name="redirectUris" rows="3" required></textarea></div>
+    <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="confidential" value="true" checked id="conf" /><label class="form-check-label" for="conf">Confidential client (has a client secret)</label></div>
+    <button class="btn btn-primary">Create</button>
+</form>
