@@ -2,49 +2,65 @@
 @model Doorman.Pages.Account.ManageModel
 @{
     ViewData["Title"] = "Mein Konto";
+    var name = User.Identity?.Name ?? "";
+    var initials = string.Concat(name.Split(' ', '@', '.').Where(w => w.Length > 0).Take(2).Select(w => char.ToUpperInvariant(w[0])));
+    var tab = Model.Tab is "sessions" or "apps" ? Model.Tab : "password";
+    string Active(string t) => tab == t ? " active" : "";
+    string Pane(string t) => tab == t ? " active show" : "";
 }
 
-<h1>Mein Konto</h1>
-
-<h2>Passwort ändern</h2>
-<form method="post" asp-page-handler="Password">
-    @if (Model.Message is { } m) { <p class="text-success">@m</p> }
-    @foreach (var e in Model.Errors) { <p class="text-danger">@e</p> }
-    <div class="mb-3">
-        <label for="CurrentPassword" class="form-label">Aktuelles Passwort</label>
-        <input id="CurrentPassword" name="CurrentPassword" type="password" class="form-control" autocomplete="current-password" />
+<div class="acct-head">
+    <span class="acct-av">@initials</span>
+    <div>
+        <h1>@name</h1>
+        <p>@Model.Sessions.Count aktive @(Model.Sessions.Count == 1 ? "Sitzung" : "Sitzungen")</p>
     </div>
-    <div class="mb-3">
-        <label for="NewPassword" class="form-label">Neues Passwort</label>
-        <input id="NewPassword" name="NewPassword" type="password" class="form-control" autocomplete="new-password" />
-    </div>
-    <button type="submit" class="btn btn-primary">Passwort ändern</button>
-    <p class="form-text">Alle anderen Sitzungen werden beendet.</p>
-</form>
+</div>
 
-<h2 class="mt-4">Meine Sitzungen</h2>
-<table class="table">
-    <thead><tr><th>IP</th><th>Browser</th><th>Angemeldet</th><th>Zuletzt aktiv</th><th></th></tr></thead>
-    <tbody>
-    @foreach (var s in Model.Sessions)
-    {
-        <tr>
-            <td>@s.Ip</td>
-            <td>@s.UserAgent</td>
-            <td>@s.Created.ToString("u")</td>
-            <td>@s.LastSeen.ToString("u")</td>
-            <td>
-                @if (s.Id == Model.CurrentSessionId) { <span>Diese Sitzung</span> }
+<ul class="nav nav-tabs acct-tabs" role="tablist">
+    <li class="nav-item"><button type="button" class="nav-link@Active("password")" data-bs-toggle="tab" data-bs-target="#tab-password" role="tab">Sicherheit</button></li>
+    <li class="nav-item"><button type="button" class="nav-link@Active("sessions")" data-bs-toggle="tab" data-bs-target="#tab-sessions" role="tab">Sitzungen (@Model.Sessions.Count)</button></li>
+    <li class="nav-item"><button type="button" class="nav-link@Active("apps")" data-bs-toggle="tab" data-bs-target="#tab-apps" role="tab">Apps</button></li>
+</ul>
+
+<div class="tab-content acct-pane">
+    <div class="tab-pane fade@Pane("password")" id="tab-password" role="tabpanel">
+        <h2>Passwort ändern</h2>
+        <form method="post" asp-page-handler="Password" class="acct-form">
+            @if (Model.Message is { } m) { <p class="text-success">@m</p> }
+            @foreach (var e in Model.Errors) { <p class="text-danger">@e</p> }
+            <div class="mb-3">
+                <label for="CurrentPassword" class="form-label">Aktuelles Passwort</label>
+                <input id="CurrentPassword" name="CurrentPassword" type="password" class="form-control" autocomplete="current-password" />
+            </div>
+            <div class="mb-3">
+                <label for="NewPassword" class="form-label">Neues Passwort</label>
+                <input id="NewPassword" name="NewPassword" type="password" class="form-control" autocomplete="new-password" />
+            </div>
+            <button type="submit" class="btn btn-primary">Passwort ändern</button>
+            <p class="form-text">Alle anderen Sitzungen werden beendet.</p>
+        </form>
+    </div>
+
+    <div class="tab-pane fade@Pane("sessions")" id="tab-sessions" role="tabpanel">
+        @foreach (var s in Model.Sessions)
+        {
+            <div class="acct-sess">
+                <span class="acct-ua">
+                    <b title="@s.UserAgent">@s.UserAgent</b>
+                    <small>@s.Ip · angemeldet @s.Created.ToString("u") · zuletzt aktiv @s.LastSeen.ToString("u")</small>
+                </span>
+                @if (s.Id == Model.CurrentSessionId) { <span class="acct-cur">Diese Sitzung</span> }
                 else
                 {
                     <form method="post" asp-page-handler="Revoke"><input type="hidden" name="id" value="@s.Id" />
                         <button type="submit" class="btn btn-sm btn-outline-danger">Beenden</button></form>
                 }
-            </td>
-        </tr>
-    }
-    </tbody>
-</table>
+            </div>
+        }
+    </div>
 
-<h2 class="mt-4">Meine Apps</h2>
-<p>Noch keine Apps.</p>
+    <div class="tab-pane fade@Pane("apps")" id="tab-apps" role="tabpanel">
+        <p class="mb-0">Noch keine Apps.</p>
+    </div>
+</div>

@@ -13,6 +13,8 @@ public class ManageModel(UserManager<DoormanUser> users, SignInManager<DoormanUs
     public string? CurrentSessionId => User.FindFirstValue(AuthSetup.SessionClaim);
     public string? Message { get; private set; }
     public List<string> Errors { get; } = [];
+    /// <summary>Which tab opens: "sessions", "apps" or (default) the password form.</summary>
+    [BindProperty(SupportsGet = true)] public string? Tab { get; set; }
 
     private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
@@ -51,6 +53,6 @@ public class ManageModel(UserManager<DoormanUser> users, SignInManager<DoormanUs
             await sessions.RevokeAsync(id);
             await audit.WriteAsync("session.revoked", UserId, ip: HttpContext.ClientIp(), details: new { sessionId = id, by = "user" });
         }
-        return RedirectToPage();
+        return RedirectToPage(new { tab = "sessions" });
     }
 }
