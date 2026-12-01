@@ -2,14 +2,16 @@
 @model Doorman.Pages.Account.LoginModel
 @{
     ViewData["Title"] = "Anmelden";
+    Layout = "_AuthLayout";
 }
 
 <h1>Anmelden</h1>
+<p class="sub">Ein Konto für alle deine Apps.</p>
 <form method="post">
     <input type="hidden" asp-for="ReturnUrl" />
     @if (Model.Error)
     {
-        <p class="text-danger">Benutzername oder Passwort ist falsch, oder das Konto ist gesperrt.</p>
+        <p class="text-danger" role="alert">Benutzername oder Passwort ist falsch, oder das Konto ist gesperrt.</p>
     }
     <div class="mb-3">
         <label asp-for="Username" class="form-label">Benutzername</label>
@@ -21,4 +23,4 @@
     </div>
     <button type="submit" class="btn btn-primary">Anmelden</button>
 </form>
-<p class="mt-3">Passwort vergessen? Wende dich an den Admin.</p>
+<p class="hint">Passwort vergessen? Wende dich an den Admin.</p>

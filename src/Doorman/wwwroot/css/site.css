@@ -83,3 +83,20 @@ body { margin-bottom: 0; }
     .app-shell[data-open] aside { opacity: 1; visibility: visible; transition: opacity 150ms ease-out; }
   }
 }
+
+/* ---- Login: standalone card, no app shell ---- */
+.auth-page { min-height: 100vh; display: grid; place-items: center; padding: 20px; background: #f3ece3; color: #2a1517; }
+.auth-card { width: 100%; max-width: 400px; padding: 32px 28px; background: #fffdf9; border-radius: 20px;
+  box-shadow: 0 10px 30px rgba(110,37,48,.14), inset 0 0 0 1px rgba(212,169,79,.45); animation: auth-rise 220ms cubic-bezier(.23,1,.32,1); }
+.auth-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; font-weight: 700; font-size: 18px; }
+.auth-brand i { width: 34px; height: 34px; border-radius: 50%; background: #d4a94f; }
+.auth-card h1 { font-size: 24px; margin-bottom: 4px; }
+.auth-card .sub { margin: 0 0 22px; color: #8a6f66; font-size: 14px; }
+.auth-card .form-control { height: 42px; border-radius: 10px; }
+.auth-card .form-control:focus { border-color: #d4a94f; box-shadow: 0 0 0 2px #d4a94f; }
+.auth-card .btn-primary { --bs-btn-bg: #6e2530; --bs-btn-border-color: #6e2530; --bs-btn-hover-bg: #7d2b38; --bs-btn-hover-border-color: #7d2b38;
+  --bs-btn-active-bg: #5c1e28; --bs-btn-active-border-color: #5c1e28; width: 100%; height: 42px; border-radius: 10px; font-weight: 600; }
+.auth-card .btn-primary:focus-visible { box-shadow: 0 0 0 2px #fffdf9, 0 0 0 4px #d4a94f; }
+.auth-card .hint { margin: 16px 0 0; font-size: 13px; color: #8a6f66; text-align: center; }
+@keyframes auth-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .auth-card { animation: none; } }
