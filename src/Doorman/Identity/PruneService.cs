@@ -12,10 +12,6 @@ public class PruneService(IServiceScopeFactory scopes, TimeProvider time, ILogge
     public async Task RunOnceAsync(CancellationToken ct = default)
     {
         using var scope = scopes.CreateScope();
-        var threshold = time.GetUtcNow() - OidcSetup.RefreshLifetime;
-        await scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>().PruneAsync(threshold, ct);
-        await scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>().PruneAsync(threshold, ct);
-
         var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
         var now = time.GetUtcNow().UtcDateTime;
         var auditCutoff = now - AuditRetention;
@@ -23,6 +19,11 @@ public class PruneService(IServiceScopeFactory scopes, TimeProvider time, ILogge
         var ageCutoff = now - SessionService.MaxAge;
         await db.AuditEvents.Where(e => e.Timestamp < auditCutoff).ExecuteDeleteAsync(ct);
         await db.UserSessions.Where(s => s.RevokedAt != null || s.LastSeen < idleCutoff || s.Created < ageCutoff).ExecuteDeleteAsync(ct);
+
+        // After the local deletes: a failing OpenIddict prune must not block audit/Session retention.
+        var threshold = time.GetUtcNow() - OidcSetup.RefreshLifetime;
+        await scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>().PruneAsync(threshold, ct);
+        await scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>().PruneAsync(threshold, ct);
     }
 
     protected override async Task ExecuteAsync(CancellationToken ct)

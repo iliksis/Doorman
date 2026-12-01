@@ -3,7 +3,7 @@
 @{ ViewData["Title"] = "Audit log"; }
 <h1>Audit log</h1>
 <form method="get" class="row g-2 mb-3">
-    <div class="col-auto"><input class="form-control" name="user" value="@Model.User" placeholder="User" /></div>
+    <div class="col-auto"><input class="form-control" name="user" value="@Model.UserFilter" placeholder="User" /></div>
     <div class="col-auto"><input class="form-control" name="app" value="@Model.App" placeholder="App" /></div>
     <div class="col-auto"><input class="form-control" name="eventType" value="@Model.EventType" placeholder="Event type" /></div>
     <div class="col-auto"><button class="btn btn-primary">Filter</button></div>
@@ -20,3 +20,7 @@
     }
     </tbody>
 </table>
+@if (Model.Truncated)
+{
+    <p class="text-muted">Showing the newest 500 events. Narrow the filter to see older ones.</p>
+}

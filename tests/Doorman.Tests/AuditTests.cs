@@ -16,20 +16,22 @@ public class AuditTests : IClassFixture<DoormanFactory>
     private readonly DoormanFactory _f;
     public AuditTests(DoormanFactory f) => _f = f;
 
-    private async Task<HttpClient> SignedIn(bool admin)
+    private async Task<(HttpClient C, string UserId)> SignedInAs(bool admin)
     {
         var name = "u" + Guid.NewGuid().ToString("N")[..8];
+        var user = new DoormanUser { UserName = name, IsAdmin = admin };
         using (var scope = _f.Services.CreateScope())
-            Assert.True((await scope.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>()
-                .CreateAsync(new DoormanUser { UserName = name, IsAdmin = admin }, Password)).Succeeded);
+            Assert.True((await scope.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>().CreateAsync(user, Password)).Succeeded);
         var c = _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         var page = await c.GetStringAsync("/login");
         var token = System.Text.RegularExpressions.Regex.Match(page, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
         var r = await c.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
             { ["Username"] = name, ["Password"] = Password, ["__RequestVerificationToken"] = token }));
         Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
-        return c;
+        return (c, user.Id);
     }
+
+    private async Task<HttpClient> SignedIn(bool admin) => (await SignedInAs(admin)).C;
 
     [Fact]
     public async Task Non_admin_gets_403_and_anonymous_is_sent_to_login()
@@ -65,11 +67,10 @@ public class AuditTests : IClassFixture<DoormanFactory>
     [Fact]
     public async Task Hourly_prune_deletes_old_audit_events_and_ended_sessions()
     {
-        var c = await SignedIn(false); // creates a live Session
+        var (_, uid) = await SignedInAs(false); // creates a live Session
         using var scope = _f.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
         var now = _f.Time.GetUtcNow().UtcDateTime;
-        var uid = (await db.Users.OrderByDescending(u => u.UserName).FirstAsync()).Id;
         db.AuditEvents.AddRange(
             new AuditEvent { EventType = "prune.old", Timestamp = now.AddDays(-91) },
             new AuditEvent { EventType = "prune.new", Timestamp = now.AddDays(-89) });
