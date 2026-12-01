@@ -46,6 +46,14 @@ interface AppSession {
 const PENDING_MS = 10 * 60_000;
 const SESSION_MS = 14 * 24 * 3600_000;
 
+const userOf = (claims: client.IDToken): DoormanUser => {
+  const roles = (claims as Record<string, unknown>).roles;
+  return {
+    sub: claims.sub,
+    name: String(claims.name ?? ''),
+    roles: Array.isArray(roles) ? roles.map(String) : roles ? [String(roles)] : [],
+  };
+};
 const keyOf = (value: string) => createHash('sha256').update(value).digest('base64url');
 const random = () => randomBytes(32).toString('base64url');
 /** Only a relative path with a single leading slash; a backslash would be read as a second slash by browsers. */
@@ -76,6 +84,52 @@ export function createDoormanSdk(config: DoormanConfig) {
   const readCookie = (request: Request) =>
     request.headers.get('cookie')?.split(';').map(p => p.trim().split(/=(.*)/s))
       .find(([n]) => n === cookieName)?.[1];
+
+  const isFresh = (s: AppSession) =>
+    s.expiresIn === undefined || now().getTime() < s.issuedAt + s.expiresIn * 1000;
+  const refreshing = new Map<string, Promise<SessionUser | 'anonymous' | 'unavailable'>>();
+
+  async function refresh(key: string) {
+    // Re-read: a refresh that finished after the caller's read has already rotated the refresh token.
+    const raw = await store.get(key);
+    if (!raw) return 'anonymous' as const;
+    const session = JSON.parse(raw) as AppSession;
+    if (isFresh(session)) return session.user;
+    if (!session.refreshToken) {
+      await store.delete(key);
+      return 'anonymous' as const;
+    }
+    let tokens: client.TokenEndpointResponse & client.TokenEndpointResponseHelpers;
+    try {
+      tokens = await client.refreshTokenGrant(await oidc(), session.refreshToken);
+    } catch (e) {
+      if (e instanceof client.ResponseBodyError && e.error === 'invalid_grant') {
+        await store.delete(key);
+        return 'anonymous' as const;
+      }
+      if (e instanceof client.ResponseBodyError && e.error === 'invalid_client')
+        console.error('Doorman SDK: refresh rejected with invalid_client; check the client secret.');
+      return 'unavailable' as const; // never log the cause: it can echo token material
+    }
+    const expiresAt = new Date(now().getTime() + SESSION_MS);
+    const next: AppSession = {
+      ...session,
+      accessToken: tokens.access_token,
+      refreshToken: tokens.refresh_token ?? session.refreshToken,
+      idToken: tokens.id_token ?? session.idToken,
+      issuedAt: now().getTime(), expiresIn: tokens.expires_in, expiresAt: expiresAt.getTime(),
+    };
+    const claims = tokens.id_token ? tokens.claims() : undefined;
+    if (claims?.sub) {
+      // Tokens are saved before the hook: a throwing hook must not lose a rotated refresh token.
+      // The old issue time is kept until the hook succeeds, so the next request refreshes and retries it.
+      await store.put(key, JSON.stringify({ ...next, issuedAt: session.issuedAt, expiresIn: session.expiresIn }), expiresAt);
+      const user = userOf(claims);
+      next.user = { ...user, localUserId: (await config.onUser(user)).id };
+    }
+    await store.put(key, JSON.stringify(next), expiresAt);
+    return next.user;
+  }
 
   return {
     async login(request: Request): Promise<Response> {
@@ -121,12 +175,7 @@ export function createDoormanSdk(config: DoormanConfig) {
       const claims = tokens.claims();
       if (!claims?.sub) return { kind: 'failed' };
 
-      const roles = (claims as Record<string, unknown>).roles;
-      const user: DoormanUser = {
-        sub: claims.sub,
-        name: String(claims.name ?? ''),
-        roles: Array.isArray(roles) ? roles.map(String) : roles ? [String(roles)] : [],
-      };
+      const user = userOf(claims);
       const session: AppSession = {
         accessToken: tokens.access_token, refreshToken: tokens.refresh_token, idToken: tokens.id_token,
         issuedAt: now().getTime(), expiresIn: tokens.expires_in, user: { ...user, localUserId: '' }, expiresAt: 0,
@@ -145,18 +194,29 @@ export function createDoormanSdk(config: DoormanConfig) {
       };
     },
 
-    // shortcut: no token refresh yet (separate ticket); an expired access token is still served.
     async resolveSession(request: Request): Promise<ResolveResult> {
       const clearCookie = `${cookieName}=; ${cookieAttrs}; Max-Age=0`;
       const cookie = readCookie(request);
-      const raw = cookie ? await store.get(keyOf(cookie)) : undefined;
-      if (!raw) return { status: 'anonymous', clearCookie };
+      const key = cookie ? keyOf(cookie) : undefined;
+      const raw = key ? await store.get(key) : undefined;
+      if (!key || !raw) return { status: 'anonymous', clearCookie };
       const session = JSON.parse(raw) as AppSession;
       if (now().getTime() >= session.expiresAt) {
-        await store.delete(keyOf(cookie!));
+        await store.delete(key);
         return { status: 'anonymous', clearCookie };
       }
-      return { status: 'ok', user: session.user };
+      if (isFresh(session))
+        return { status: 'ok', user: session.user };
+
+      // Single flight per App session; assumes one running instance per App (spec).
+      let flight = refreshing.get(key);
+      if (!flight) {
+        flight = refresh(key).finally(() => refreshing.delete(key));
+        refreshing.set(key, flight);
+      }
+      const outcome = await flight;
+      if (outcome === 'anonymous') return { status: 'anonymous', clearCookie };
+      return outcome === 'unavailable' ? { status: 'unavailable' } : { status: 'ok', user: outcome };
     },
   };
 }
