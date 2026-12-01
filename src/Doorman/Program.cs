@@ -14,6 +14,7 @@ builder.Services.AddDbContextFactory<DoormanDbContext>((sp, o) =>
 builder.Services.AddScoped<AuditWriter>();
 builder.Services.AddScoped<GrantService>();
 builder.Services.AddScoped<InviteService>();
+builder.Services.AddScoped<UserImport>();
 builder.Services.AddDoormanAuth();
 builder.Services.AddDoormanHardening();
 builder.AddDoormanOidc();

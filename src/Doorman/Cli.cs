@@ -9,9 +9,14 @@ public static class Cli
     /// <summary>Runs <c>create-admin &lt;username&gt;</c> or <c>reset-link &lt;username&gt;</c>; returns the process exit code.</summary>
     public static async Task<int> RunAsync(IServiceProvider services, string[] args, TextWriter output)
     {
+        if (args is ["import-users", ..])
+        {
+            using var importScope = services.CreateScope();
+            return await UserImport.RunCliAsync(importScope.ServiceProvider, args, output);
+        }
         if (args is not [("create-admin" or "reset-link") and var command, var username])
         {
-            await output.WriteLineAsync("Usage: Doorman.dll create-admin <username> | reset-link <username>");
+            await output.WriteLineAsync("Usage: Doorman.dll create-admin <username> | reset-link <username> | import-users <app> <export.json> [--dry-run]");
             return 2;
         }
 
