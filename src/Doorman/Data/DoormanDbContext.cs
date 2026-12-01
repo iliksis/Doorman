@@ -14,6 +14,8 @@ public class DoormanDbContext(DbContextOptions<DoormanDbContext> options)
     public DbSet<UserSession> UserSessions => Set<UserSession>();
     public DbSet<AppRole> AppRoles => Set<AppRole>();
     public DbSet<Grant> Grants => Set<Grant>();
+    public DbSet<Invite> Invites => Set<Invite>();
+    public DbSet<InviteGrant> InviteGrants => Set<InviteGrant>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -30,6 +32,16 @@ public class DoormanDbContext(DbContextOptions<DoormanDbContext> options)
             e.HasOne<DoormanUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             // Restrict: a Role can be deleted only while no Grant uses it.
             e.HasOne<AppRole>().WithMany().HasForeignKey(x => new { x.AppId, x.Role }).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<Invite>(e =>
+        {
+            e.HasIndex(x => x.CodeHash).IsUnique();
+            e.HasMany(x => x.Grants).WithOne().HasForeignKey(x => x.InviteId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<InviteGrant>(e =>
+        {
+            e.HasKey(x => new { x.InviteId, x.AppId });
+            // No Role FK: a Role may be deleted once its Invites are used, revoked or expired (GrantService checks open ones).
         });
     }
 }
