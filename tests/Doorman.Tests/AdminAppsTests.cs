@@ -34,7 +34,7 @@ public class AdminAppsTests : IClassFixture<DoormanFactory>
     private static FormUrlEncodedContent Form(string token, params (string, string)[] fields) =>
         new(fields.Select(f => KeyValuePair.Create(f.Item1, f.Item2)).Append(KeyValuePair.Create("__RequestVerificationToken", token)));
 
-    private static string Secret(string html) => Regex.Match(html, "<code id=\"secret\">([^<]+)</code>").Groups[1].Value;
+    private static string Secret(string html) => System.Net.WebUtility.HtmlDecode(Regex.Match(html, "<code id=\"secret\">([^<]+)</code>").Groups[1].Value);
 
     private async Task<string> CreateApp(HttpClient c, string id, bool confidential = true)
     {
