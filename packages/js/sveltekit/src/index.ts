@@ -12,15 +12,13 @@ declare global {
 export interface DoormanHandleOptions {
   /** Default `/auth/login`, `/auth/callback`, `/auth/logout`. */
   routes?: { login?: string; callback?: string; logout?: string };
-  /** Where the browser goes when Doorman reports no Grant. The App renders it. Default `/auth/denied`. */
-  deniedPath?: string;
 }
 
 export function doormanHandle(sdk: ReturnType<typeof createDoormanSdk>, options: DoormanHandleOptions = {}): Handle {
   const login = options.routes?.login ?? '/auth/login';
   const callback = options.routes?.callback ?? '/auth/callback';
   const logout = options.routes?.logout ?? '/auth/logout';
-  const deniedPath = options.deniedPath ?? '/auth/denied';
+  const { deniedPath } = sdk; // set on createDoormanSdk; the App renders it
 
   return async ({ event, resolve }) => {
     const { request } = event;
@@ -43,10 +41,15 @@ export function doormanHandle(sdk: ReturnType<typeof createDoormanSdk>, options:
       event.locals.doorman = resolved.user;
       return resolve(event);
     }
-    const response = await resolve(event);
+    const resolvedResponse = await resolve(event);
     // Only clear a cookie the browser actually sent.
     if (request.headers.get('cookie')?.includes(resolved.clearCookie.split('=')[0] + '='))
+    {
+      // Copy: a response from resolve can have immutable headers.
+      const response = new Response(resolvedResponse.body, resolvedResponse);
       response.headers.append('set-cookie', resolved.clearCookie);
-    return response;
+      return response;
+    }
+    return resolvedResponse;
   };
 }

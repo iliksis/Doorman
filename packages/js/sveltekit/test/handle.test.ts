@@ -32,13 +32,14 @@ function setup() {
   let clock = new Date('2026-01-01T00:00:00Z');
   const sdk = createDoormanSdk({
     issuer, clientId: 'app', clientSecret: 'secret', redirectUri: 'https://app.test/auth/callback',
-    postLogoutRedirectUri: 'https://app.test/bye', store: new MemoryStore(),
+    postLogoutRedirectUri: 'https://app.test/bye', deniedPath: '/no-access', store: new MemoryStore(),
     onUser: async () => ({ id: 42 }), fetch: f, now: () => clock,
   });
   // The App's own handle: protects /private, like tt-db would.
   const app = async ({ event, resolve }: Parameters<ReturnType<typeof doormanHandle>>[0]) =>
     event.url.pathname === '/private' && !event.locals.doorman
       ? new Response(null, { status: 303, headers: { location: '/auth/login?returnTo=/private' } })
+      : event.url.pathname === '/redirecting' ? Response.redirect('https://app.test/x', 303)
       : resolve(event);
   const handle = sequence(doormanHandle(sdk), app);
 
@@ -103,5 +104,20 @@ describe('doormanHandle', () => {
     const denied = await t.call('/auth/denied');
     expect(denied.response.status).toBe(200);
     expect(denied.locals.doorman).toBeNull();
+  });
+
+  it('redirects a denied callback to the sdk deniedPath', async () => {
+    const t = setup();
+    const login = await t.call('/auth/login');
+    const state = new URL(login.response.headers.get('location')!).searchParams.get('state');
+    const cb = await t.call(`/auth/callback?error=access_denied&state=${state}`);
+    expect(cb.response.status).toBe(303);
+    expect(cb.response.headers.get('location')).toBe('/no-access');
+  });
+
+  it('clears a stale cookie even when the response has immutable headers', async () => {
+    const t = setup();
+    const { response } = await t.call('/redirecting', {}, 'doorman_session=stale');
+    expect(response.headers.get('set-cookie')).toContain('Max-Age=0');
   });
 });
