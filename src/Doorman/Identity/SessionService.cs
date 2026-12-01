@@ -68,4 +68,11 @@ public class SessionService(DoormanDbContext db, TimeProvider time)
         return rows.Where(x => now - x.LastSeen <= MaxInactivity && now - x.Created <= MaxAge)
             .OrderByDescending(x => x.Created).ToList();
     }
+
+    public async Task RevokeAllAsync(string userId)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        await db.UserSessions.Where(s => s.UserId == userId && s.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now));
+    }
 }

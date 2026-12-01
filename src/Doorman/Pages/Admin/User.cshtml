@@ -1,0 +1,37 @@
+@page "/admin/users/{id}"
+@model Doorman.Pages.Admin.UserModel
+@{ ViewData["Title"] = Model.Subject?.UserName; }
+<h1>@Model.Subject!.UserName</h1>
+<p><a asp-page="Users">← Users</a></p>
+@if (Model.Error is not null) { <div class="alert alert-danger">@Model.Error</div> }
+
+<h2>Grants</h2>
+<table class="table table-sm align-middle">
+    <thead><tr><th>App</th><th>Role</th><th></th></tr></thead>
+    <tbody>
+    @foreach (var g in Model.Grants)
+    {
+        <tr><td>@g.AppId</td><td>@g.Role</td>
+            <td><form method="post" asp-page-handler="RemoveGrant" asp-route-id="@Model.Subject.Id"><input type="hidden" name="appId" value="@g.AppId" /><button class="btn btn-sm btn-outline-danger">Remove</button></form></td></tr>
+    }
+    </tbody>
+</table>
+<form method="post" asp-page-handler="Grant" asp-route-id="@Model.Subject.Id" class="row g-2 mb-4">
+    <div class="col-auto"><select class="form-select" name="appId">
+        @foreach (var app in Model.Roles.Select(r => r.AppId).Distinct()) { <option>@app</option> }
+    </select></div>
+    <div class="col-auto"><select class="form-select" name="role">
+        @foreach (var r in Model.Roles) { <option value="@r.Name">@r.AppId: @r.Name</option> }
+    </select></div>
+    <div class="col-auto"><button class="btn btn-primary">Give or change Grant</button></div>
+</form>
+
+<h2>Access</h2>
+@if (Model.ResetLink is not null)
+{
+    <div class="alert alert-warning">Reset link (shown once, valid 24 hours):
+        <input id="reset-link" class="form-control my-2" readonly value="@Model.ResetLink" />
+        <button type="button" class="btn btn-sm btn-secondary" onclick="navigator.clipboard.writeText(document.getElementById('reset-link').value)">Copy</button></div>
+}
+<form method="post" asp-page-handler="ResetLink" asp-route-id="@Model.Subject.Id" class="d-inline"><button class="btn btn-outline-secondary">Create Reset link</button></form>
+<form method="post" asp-page-handler="RevokeSessions" asp-route-id="@Model.Subject.Id" class="d-inline"><button class="btn btn-outline-danger">Revoke @Model.LiveSessions Session(s)</button></form>
