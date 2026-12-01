@@ -1,4 +1,4 @@
-app = "doorman"
+app = "iliksis-doorman"
 primary_region = "fra"
 kill_timeout = 30 # seconds; lets Litestream finish its final sync
 
@@ -19,3 +19,8 @@ kill_timeout = 30 # seconds; lets Litestream finish its final sync
   auto_stop_machines = "stop"
   auto_start_machines = true
   min_machines_running = 0
+
+[[vm]]
+  memory = "512mb" # the create-admin CLI starts a second .NET host next to the running app
+  cpu_kind = "shared"
+  cpus = 1
