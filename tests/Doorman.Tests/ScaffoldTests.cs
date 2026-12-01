@@ -37,4 +37,17 @@ public class ScaffoldTests : IClassFixture<DoormanFactory>
         Assert.Equal("u1", e.UserId);
         Assert.Equal("""{"a":1}""", e.Details);
     }
+
+    [Fact]
+    public async Task Key_ring_is_encrypted_at_rest_and_still_decrypts()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var protector = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>().CreateProtector("t");
+        var payload = Microsoft.AspNetCore.DataProtection.DataProtectionCommonExtensions.Protect(protector, "secret");
+
+        var keys = await scope.ServiceProvider.GetRequiredService<DoormanDbContext>().DataProtectionKeys.Select(k => k.Xml).ToListAsync();
+        Assert.NotEmpty(keys);
+        Assert.All(keys, x => { Assert.Contains("EncryptedKey", x); Assert.DoesNotContain("masterKey", x); });
+        Assert.Equal("secret", Microsoft.AspNetCore.DataProtection.DataProtectionCommonExtensions.Unprotect(protector, payload));
+    }
 }

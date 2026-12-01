@@ -54,7 +54,7 @@ public static class OidcSetup
         });
     }
 
-    private static X509Certificate2 LoadCertificate(IConfiguration config, string key) =>
+    internal static X509Certificate2 LoadCertificate(IConfiguration config, string key) =>
         config[key] is { Length: > 0 } b64
             ? X509CertificateLoader.LoadPkcs12(Convert.FromBase64String(b64), null)
             : throw new InvalidOperationException($"{key} (base64 PFX) is not configured.");
