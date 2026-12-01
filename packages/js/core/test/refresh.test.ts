@@ -147,5 +147,24 @@ describe('refresh', () => {
     fail = true;
     await expect(t.sdk.resolveSession(req)).rejects.toThrow('db down');
     expect(t.stored()).toMatchObject({ accessToken: 'AT2', refreshToken: 'RT2' });
+    // the next request retries the hook with the rotated token
+    fail = false;
+    t.setRoles(['user']);
+    expect(await t.sdk.resolveSession(req)).toMatchObject({ status: 'ok', user: { roles: ['user'] } });
+    expect(t.stored()).toMatchObject({ accessToken: 'AT3' });
+  });
+
+  it('does not refresh again when the session was already refreshed after the request read it', async () => {
+    const t = setup();
+    const req = await t.signIn();
+    t.advance(300_000);
+    const stale = t.store.rows.values().next().value!;
+    const key = [...t.store.rows.keys()][0];
+    expect((await t.sdk.resolveSession(req)).status).toBe('ok');
+    const get = t.store.get.bind(t.store);
+    let first = true;
+    t.store.get = async k => (first && k === key ? ((first = false), stale) : get(k)); // a read that raced the refresh
+    expect((await t.sdk.resolveSession(req)).status).toBe('ok');
+    expect(t.grants.filter(g => g === 'refresh_token')).toHaveLength(1);
   });
 });

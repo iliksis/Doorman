@@ -85,9 +85,16 @@ export function createDoormanSdk(config: DoormanConfig) {
     request.headers.get('cookie')?.split(';').map(p => p.trim().split(/=(.*)/s))
       .find(([n]) => n === cookieName)?.[1];
 
+  const isFresh = (s: AppSession) =>
+    s.expiresIn === undefined || now().getTime() < s.issuedAt + s.expiresIn * 1000;
   const refreshing = new Map<string, Promise<SessionUser | 'anonymous' | 'unavailable'>>();
 
-  async function refresh(key: string, session: AppSession) {
+  async function refresh(key: string) {
+    // Re-read: a refresh that finished after the caller's read has already rotated the refresh token.
+    const raw = await store.get(key);
+    if (!raw) return 'anonymous' as const;
+    const session = JSON.parse(raw) as AppSession;
+    if (isFresh(session)) return session.user;
     if (!session.refreshToken) {
       await store.delete(key);
       return 'anonymous' as const;
@@ -112,14 +119,15 @@ export function createDoormanSdk(config: DoormanConfig) {
       idToken: tokens.id_token ?? session.idToken,
       issuedAt: now().getTime(), expiresIn: tokens.expires_in, expiresAt: expiresAt.getTime(),
     };
-    // Tokens are saved before the hook: a throwing hook must not lose a rotated refresh token.
-    await store.put(key, JSON.stringify(next), expiresAt);
     const claims = tokens.id_token ? tokens.claims() : undefined;
     if (claims?.sub) {
+      // Tokens are saved before the hook: a throwing hook must not lose a rotated refresh token.
+      // The old issue time is kept until the hook succeeds, so the next request refreshes and retries it.
+      await store.put(key, JSON.stringify({ ...next, issuedAt: session.issuedAt, expiresIn: session.expiresIn }), expiresAt);
       const user = userOf(claims);
       next.user = { ...user, localUserId: (await config.onUser(user)).id };
-      await store.put(key, JSON.stringify(next), expiresAt);
     }
+    await store.put(key, JSON.stringify(next), expiresAt);
     return next.user;
   }
 
@@ -197,13 +205,13 @@ export function createDoormanSdk(config: DoormanConfig) {
         await store.delete(key);
         return { status: 'anonymous', clearCookie };
       }
-      if (session.expiresIn === undefined || now().getTime() < session.issuedAt + session.expiresIn * 1000)
+      if (isFresh(session))
         return { status: 'ok', user: session.user };
 
       // Single flight per App session; assumes one running instance per App (spec).
       let flight = refreshing.get(key);
       if (!flight) {
-        flight = refresh(key, session).finally(() => refreshing.delete(key));
+        flight = refresh(key).finally(() => refreshing.delete(key));
         refreshing.set(key, flight);
       }
       const outcome = await flight;
