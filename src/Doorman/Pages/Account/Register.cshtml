@@ -3,7 +3,7 @@
 @{ ViewData["Title"] = "Registrieren"; }
 
 <h1>Registrieren</h1>
-@if (!Model.CodeUsable && Model.Errors.Count == 0)
+@if (!Model.CodeUsable)
 {
     <p class="text-danger">Der Einladungscode ist ungültig, abgelaufen oder bereits verwendet.</p>
 }

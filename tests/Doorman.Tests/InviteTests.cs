@@ -66,7 +66,7 @@ public class InviteTests : IClassFixture<DoormanFactory>
             var u = await db.Users.SingleAsync(x => x.UserName == name);
             var inv = await db.Invites.SingleAsync(i => i.UsedBy == u.Id);
             return (await db.Grants.SingleAsync(g => g.UserId == u.Id), inv.UsedAt,
-                await db.AuditEvents.Select(e => e.EventType).ToListAsync(), inv.CodeHash != code);
+                await db.AuditEvents.Select(e => e.EventType).ToListAsync(), inv.CodeHash == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(code))));
         });
         Assert.Equal((app, "ADMIN"), (grant.AppId, grant.Role));
         Assert.NotNull(used);
@@ -169,5 +169,49 @@ public class InviteTests : IClassFixture<DoormanFactory>
         // GrantService.DeleteRoleAsync checks Invites before touching OpenIddict, so the real service is enough.
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             scope.ServiceProvider.GetRequiredService<GrantService>().DeleteRoleAsync(app, "USER", "admin-id"));
+    }
+
+    [Fact]
+    public async Task Empty_fields_and_padded_codes_are_handled_without_a_server_error()
+    {
+        var code = await NewInvite(await NewApp());
+        var name = Unique();
+        var empty = await Register(code, name, "");
+        Assert.Equal(HttpStatusCode.OK, empty.StatusCode);
+        Assert.Contains("text-danger", await empty.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, (await Register("", name)).StatusCode);
+        Assert.False(await Query(db => db.Users.AnyAsync(u => u.UserName == name)));
+        Assert.Equal(HttpStatusCode.Redirect, (await Register(code + " ", name)).StatusCode); // invite wasn't consumed by the failures
+    }
+
+    [Fact]
+    public async Task An_invite_without_grants_is_refused()
+    {
+        using var scope = _f.Services.CreateScope();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => scope.ServiceProvider.GetRequiredService<InviteService>()
+            .CreateAsync(new Dictionary<string, string>(), TimeSpan.FromDays(1), "admin-id"));
+    }
+
+    [Fact]
+    public async Task Signed_in_non_admin_gets_403_on_the_invite_page()
+    {
+        var name = Unique();
+        using (var scope = _f.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>().CreateAsync(new DoormanUser { UserName = name }, Password);
+        var c = NewClient();
+        await Post(c, "/login", new() { ["Username"] = name, ["Password"] = Password }, "/login");
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/admin/invites")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Deleting_an_app_removes_its_invite_grants()
+    {
+        var app = await NewApp();
+        using var scope = _f.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictApplicationManager>()
+            .CreateAsync(new OpenIddict.Abstractions.OpenIddictApplicationDescriptor { ClientId = app, ClientType = "public" });
+        await NewInvite(app);
+        await scope.ServiceProvider.GetRequiredService<GrantService>().DeleteAppAsync(app, "admin-id");
+        Assert.False(await Query(db => db.InviteGrants.AnyAsync(g => g.AppId == app)));
     }
 }
