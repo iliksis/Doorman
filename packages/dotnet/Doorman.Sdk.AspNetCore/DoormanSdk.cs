@@ -186,9 +186,18 @@ public static class DoormanSdkExtensions
             await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme); // deletes the App session row and the cookie
             var after = sdk.Value.PostLogoutRedirectUri;
             if (idToken is null) return Results.Ok(new { redirect = after ?? "/" });
-            var config = await oidc.Get(OidcScheme).ConfigurationManager!.GetConfigurationAsync(ctx.RequestAborted);
-            var url = new OpenIdConnectMessage { IssuerAddress = config.EndSessionEndpoint, IdTokenHint = idToken, PostLogoutRedirectUri = after }.CreateLogoutRequestUrl();
-            return Results.Ok(new { redirect = url });
+            // The App session is already gone; if Doorman can't give an end-session URL, still answer 200.
+            try
+            {
+                var config = await oidc.Get(OidcScheme).ConfigurationManager!.GetConfigurationAsync(ctx.RequestAborted);
+                if (!string.IsNullOrEmpty(config.EndSessionEndpoint))
+                    return Results.Ok(new { redirect = new OpenIdConnectMessage { IssuerAddress = config.EndSessionEndpoint, IdTokenHint = idToken, PostLogoutRedirectUri = after }.CreateLogoutRequestUrl() });
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Doorman.Sdk").LogWarning(e, "Doorman end-session URL unavailable");
+            }
+            return Results.Ok(new { redirect = after ?? "/" });
         });
 
         return app;
