@@ -19,7 +19,7 @@ builder.Services.AddDoormanAuth();
 builder.Services.AddDoormanHardening();
 builder.AddDoormanOidc();
 builder.Services.AddHostedService<Doorman.Identity.PruneService>();
-builder.Services.AddDataProtection().PersistKeysToDbContext<DoormanDbContext>();
+builder.AddDoormanKeyRing();
 
 var app = builder.Build();
 

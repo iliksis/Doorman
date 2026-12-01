@@ -40,6 +40,8 @@ It creates a user with `IsAdmin`, prints a link for setting the password, and wr
 
 ## 3. Key rotation (signing and encryption certificates)
 
+> Rotating the **encryption** certificate also makes the Data Protection key ring unreadable (spec §11): everyone is signed out.
+
 Do one certificate at a time, so tokens already issued stay valid:
 
 1. Generate the new certificate as in §1.3, with a validity start in the future (for example with `step certificate create --not-before`; plain `openssl req` can't set it).
