@@ -64,13 +64,14 @@ public static class DoormanSdkExtensions
         services.AddHttpClient(new DoormanSdkOptions().HttpClientName);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<TicketStore>();
+        services.AddSingleton<TokenRefresher>();
 
         services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie()
             .AddOpenIdConnect(OidcScheme, _ => { });
 
         services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme)
-            .Configure<IOptions<DoormanSdkOptions>, TicketStore, TimeProvider>((c, sdk, store, time) =>
+            .Configure<IOptions<DoormanSdkOptions>, TicketStore, TimeProvider, TokenRefresher>((c, sdk, store, time, refresher) =>
             {
                 c.Cookie.Name = sdk.Value.CookieName;
                 c.Cookie.HttpOnly = true;
@@ -79,6 +80,7 @@ public static class DoormanSdkExtensions
                 c.ExpireTimeSpan = TicketStore.Lifetime;
                 c.SessionStore = store;
                 c.TimeProvider = time;
+                c.Events.OnValidatePrincipal = refresher.ValidateAsync;
                 // API routes answer 401, never a redirect.
                 c.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = 401; return Task.CompletedTask; };
                 c.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = 403; return Task.CompletedTask; };
@@ -137,7 +139,18 @@ public static class DoormanSdkExtensions
     }
 
     /// <summary>Call after UseRouting, before UseAuthorization.</summary>
-    public static IApplicationBuilder UseDoormanSdk(this IApplicationBuilder app) => app.UseAuthentication();
+    public static IApplicationBuilder UseDoormanSdk(this IApplicationBuilder app) => app
+        .Use(async (ctx, next) =>
+        {
+            // A refresh that could not complete (Doorman down, bad secret): 503, the App session is kept.
+            try { await next(ctx); }
+            catch (DoormanUnavailableException e) when (!ctx.Response.HasStarted)
+            {
+                ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Doorman.Sdk").LogError(e, "Doorman refresh unavailable");
+                ctx.Response.StatusCode = 503;
+            }
+        })
+        .UseAuthentication();
 
     public static IEndpointRouteBuilder MapDoormanSdk(this IEndpointRouteBuilder app)
     {
