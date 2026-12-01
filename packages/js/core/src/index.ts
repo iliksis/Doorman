@@ -132,6 +132,9 @@ export function createDoormanSdk(config: DoormanConfig) {
   }
 
   return {
+    /** Where the browser goes when Doorman reports no Grant; the adapters redirect here. */
+    deniedPath: config.deniedPath ?? '/auth/denied',
+
     async login(request: Request): Promise<Response> {
       const cfg = await oidc();
       const state = random();

@@ -1,7 +1,7 @@
 {
   "name": "doorman-sdk-workspace",
   "private": true,
-  "workspaces": ["core"],
+  "workspaces": ["core", "sveltekit"],
   "scripts": {
     "build": "npm run build --workspaces",
     "test": "npm test --workspaces"

@@ -1,0 +1,16 @@
+{
+  "name": "@iliksis/doorman-sdk-sveltekit",
+  "version": "0.1.0",
+  "description": "SvelteKit adapter for the Doorman SDK",
+  "type": "module",
+  "repository": { "type": "git", "url": "git+https://github.com/iliksis/Doorman.git", "directory": "packages/js/sveltekit" },
+  "publishConfig": { "registry": "https://npm.pkg.github.com" },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist"],
+  "scripts": { "build": "tsc -p tsconfig.build.json", "test": "tsc --noEmit && vitest run" },
+  "dependencies": { "@iliksis/doorman-sdk": "^0.1.0" },
+  "peerDependencies": { "@sveltejs/kit": "^2.0.0" },
+  "devDependencies": { "@sveltejs/kit": "^2.0.0", "@types/node": "^24.0.0", "typescript": "^5.9.0", "vitest": "^3.0.0" }
+}
