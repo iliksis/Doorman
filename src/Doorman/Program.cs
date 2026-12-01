@@ -12,6 +12,7 @@ builder.Services.AddDbContextFactory<DoormanDbContext>((sp, o) =>
     o.UseSqlite($"Data Source={DatabasePath(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>())}").UseOpenIddict());
 builder.Services.AddScoped<AuditWriter>();
 builder.Services.AddScoped<GrantService>();
+builder.Services.AddScoped<InviteService>();
 builder.Services.AddDoormanAuth();
 builder.AddDoormanOidc();
 builder.Services.AddHostedService<Doorman.Identity.PruneService>();

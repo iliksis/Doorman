@@ -7,7 +7,7 @@ namespace Doorman.Identity;
 
 /// <summary>Roles, Grants and App deletion for the admin UI. <c>actorId</c> is the Admin, recorded in the audit details.</summary>
 public class GrantService(DoormanDbContext db, AuditWriter audit, IOpenIddictApplicationManager apps,
-    IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens)
+    IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, TimeProvider time)
 {
     public async Task CreateRoleAsync(string appId, string name, string actorId)
     {
@@ -24,7 +24,10 @@ public class GrantService(DoormanDbContext db, AuditWriter audit, IOpenIddictApp
     {
         if (await db.Grants.AnyAsync(g => g.AppId == appId && g.Role == name))
             throw new InvalidOperationException($"Role '{name}' is still granted to users.");
-        // Open Invites will block this too once they exist (#20).
+        var now = time.GetUtcNow().UtcDateTime;
+        if (await db.Invites.AnyAsync(i => i.UsedAt == null && i.RevokedAt == null && i.Expires > now
+                && i.Grants.Any(g => g.AppId == appId && g.Role == name)))
+            throw new InvalidOperationException($"Role '{name}' is still carried by an Invite.");
         if (await db.AppRoles.Where(r => r.AppId == appId && r.Name == name).ExecuteDeleteAsync() == 0)
             throw new InvalidOperationException($"Role '{name}' doesn't exist in App '{appId}'.");
         await audit.WriteAsync("role.deleted", appId: appId, details: new { role = name, actorId });
@@ -61,7 +64,7 @@ public class GrantService(DoormanDbContext db, AuditWriter audit, IOpenIddictApp
         await audit.WriteAsync("grant.removed", userId, appId, details: new { actorId });
     }
 
-    /// <summary>Deletes the App with its Grants and Roles and revokes all of its tokens. Invite Grants follow with Invites (#20).</summary>
+    /// <summary>Deletes the App with its Grants and Roles and revokes all of its tokens.</summary>
     public async Task<int> DeleteAppAsync(string appId, string actorId)
     {
         var app = await apps.FindByClientIdAsync(appId) ?? throw new InvalidOperationException($"App '{appId}' doesn't exist.");
@@ -69,6 +72,7 @@ public class GrantService(DoormanDbContext db, AuditWriter audit, IOpenIddictApp
         await tokens.RevokeByApplicationIdAsync(id);
         await authorizations.RevokeByApplicationIdAsync(id);
         var affected = await db.Grants.Where(g => g.AppId == appId).ExecuteDeleteAsync();
+        await db.InviteGrants.Where(g => g.AppId == appId).ExecuteDeleteAsync();
         await db.AppRoles.Where(r => r.AppId == appId).ExecuteDeleteAsync();
         await apps.DeleteAsync(app);
         await audit.WriteAsync("app.deleted", appId: appId, details: new { grantsRemoved = affected, actorId });
