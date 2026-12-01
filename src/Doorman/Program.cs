@@ -15,6 +15,7 @@ builder.Services.AddScoped<AuditWriter>();
 builder.Services.AddScoped<GrantService>();
 builder.Services.AddScoped<InviteService>();
 builder.Services.AddDoormanAuth();
+builder.Services.AddDoormanHardening();
 builder.AddDoormanOidc();
 builder.Services.AddHostedService<Doorman.Identity.PruneService>();
 builder.Services.AddDataProtection().PersistKeysToDbContext<DoormanDbContext>();
@@ -42,6 +43,7 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error");
 }
 
+app.UseDoormanHardening();
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
