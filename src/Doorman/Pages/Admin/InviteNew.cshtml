@@ -1,0 +1,59 @@
+@page "/admin/invites/new"
+@model Doorman.Pages.Admin.InviteNewModel
+@using System.Text.Json
+@{
+    ViewData["Title"] = "Neue Einladung";
+    var chosen = Model.Roles.Where(r => !string.IsNullOrEmpty(r.Value)).ToDictionary(r => r.Key, r => r.Value);
+}
+<a class="inv-back" asp-page="Invites">← Einladungen</a>
+
+@if (Model.Link is { } link)
+{
+    <div class="inv-ok" role="status">
+        <div class="inv-check" aria-hidden="true">✓</div>
+        <h1>Einladung erstellt</h1>
+        <p class="text-muted">Der Link wird nur jetzt angezeigt. Kopiere ihn, bevor du die Seite verlässt.</p>
+        <code id="invite-link">@link</code>
+        <button type="button" class="btn btn-primary" data-copy-from="invite-link">Link kopieren</button>
+        <div class="inv-gr">@foreach (var g in Model.Granted) { <span>@g.Key: @g.Value</span> }</div>
+        <p class="text-muted">gültig bis @Model.Expires.ToString("u")</p>
+        <div class="inv-bt">
+            <a class="btn btn-outline-secondary" asp-page="InviteNew">Weitere Einladung</a>
+            <a class="btn btn-outline-secondary" asp-page="Invites">Zur Liste</a>
+        </div>
+    </div>
+}
+else
+{
+    <h1>Neue Einladung</h1>
+    <p class="text-muted">Wähle, worauf die eingeladene Person Zugriff bekommt</p>
+    @if (Model.Error is { } err) { <div class="alert alert-danger" role="alert">@err</div> }
+    @if (Model.AppRoles.Count == 0)
+    {
+        <p class="inv-none">Noch keine Apps mit Rollen. Lege zuerst eine <a asp-page="/Admin/Apps/Index">App</a> und ihre Rollen an</p>
+        return;
+    }
+    <form method="post" class="inv-cols" data-builder
+          data-roles="@JsonSerializer.Serialize(Model.AppRoles)" data-chosen="@JsonSerializer.Serialize(chosen)">
+        <input type="hidden" name="Days" value="@Model.Days" data-days />
+        <div class="inv-pn">
+            <h2>Zugriff</h2>
+            <p class="text-muted">Füge für jede App eine Rolle hinzu</p>
+            <div data-rows></div>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-add>+ Zugriff hinzufügen</button>
+        </div>
+        <div class="inv-pn inv-side">
+            <h2>Gültig für</h2>
+            <div class="inv-days">
+                @foreach (var d in new[] { 1, 7, 30, 90 })
+                {
+                    <button type="button" data-set-days="@d" aria-pressed="@((Model.Days == d).ToString().ToLowerInvariant())">@d @(d == 1 ? "Tag" : "Tage")</button>
+                }
+            </div>
+            <div class="inv-bt">
+                <a class="btn btn-outline-secondary" asp-page="Invites">Abbrechen</a>
+                <button type="submit" class="btn btn-primary">Einladung erstellen</button>
+            </div>
+        </div>
+    </form>
+}

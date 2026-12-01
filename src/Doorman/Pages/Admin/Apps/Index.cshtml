@@ -2,23 +2,63 @@
 @model Doorman.Pages.Admin.Apps.IndexModel
 @{ ViewData["Title"] = "Apps"; }
 <h1>Apps</h1>
-@if (Model.Error is not null) { <div class="alert alert-danger">@Model.Error</div> }
+<p class="text-muted">@(Model.AppIds.Count == 0 ? "Nothing registered yet" : $"{Model.AppIds.Count} registered")</p>
+@if (Model.Error is not null) { <div class="alert alert-danger" role="alert">@Model.Error</div> }
 @if (Model.CreatedApp is not null)
 {
-    <div class="alert alert-success">
-        App <strong>@Model.CreatedApp</strong> created.
-        @if (Model.NewSecret is not null) { <text>Client secret (shown only once): <code id="secret">@Model.NewSecret</code></text> }
+    <div class="wiz-done" role="status">
+        <strong>@Model.CreatedApp</strong> created.
+        @if (Model.NewSecret is not null)
+        {
+            <text>Client secret (shown only once):</text>
+            <code id="secret">@Model.NewSecret</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-copy>Copy</button>
+        }
         else { <text>Public client: no secret.</text> }
     </div>
 }
-<ul>
-@foreach (var id in Model.AppIds) { <li><a asp-page="Details" asp-route-id="@id">@id</a></li> }
-</ul>
-<h2>Create an App</h2>
-<form method="post">
-    <div class="mb-2"><label class="form-label">Client ID</label><input class="form-control" name="clientId" required /></div>
-    <div class="mb-2"><label class="form-label">Display name</label><input class="form-control" name="displayName" /></div>
-    <div class="mb-2"><label class="form-label">Redirect URIs (one per line)</label><textarea class="form-control" name="redirectUris" rows="3" required></textarea></div>
-    <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="confidential" value="true" checked id="conf" /><label class="form-check-label" for="conf">Confidential client (has a client secret)</label></div>
-    <button class="btn btn-primary">Create</button>
+
+<form method="post" class="wiz" data-wizard>
+    <div class="wiz-dots" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+    <fieldset data-step>
+        <h2>Name your app</h2>
+        <p class="text-muted">The Client ID is what the app uses to identify itself</p>
+        <div class="mb-3"><label class="form-label" for="clientId">Client ID</label>
+            <input class="form-control" id="clientId" name="clientId" value="@Model.FormClientId" required pattern="[A-Za-z0-9._\-]{1,64}" autocomplete="off" />
+            <div class="form-text">Letters, digits, . _ - (max 64)</div></div>
+        <div class="mb-3"><label class="form-label" for="displayName">Display name</label>
+            <input class="form-control" id="displayName" name="displayName" value="@Model.FormDisplayName" /></div>
+    </fieldset>
+    <fieldset data-step>
+        <h2>Where does it sign in?</h2>
+        <p class="text-muted">One redirect URI per line. https only (http on localhost).</p>
+        <textarea class="form-control mb-3" name="redirectUris" rows="4" required aria-label="Redirect URIs (one per line)">@Model.FormRedirectUris</textarea>
+    </fieldset>
+    <fieldset data-step>
+        <h2>What kind of app?</h2>
+        <p class="text-muted">This decides whether it gets a client secret</p>
+        <div class="wiz-types mb-3">
+            <label class="wiz-opt"><input type="radio" name="confidential" value="true" checked="@Model.FormConfidential" /><b>Confidential</b><small>Server-side app, gets a secret</small></label>
+            <label class="wiz-opt"><input type="radio" name="confidential" value="false" checked="@(!Model.FormConfidential)" /><b>Public</b><small>Browser or mobile, no secret</small></label>
+        </div>
+    </fieldset>
+    <div class="wiz-nav">
+        <button type="button" class="btn btn-outline-secondary" data-back hidden>Back</button>
+        <button type="button" class="btn btn-primary ms-auto" data-next hidden>Next</button>
+        <button type="submit" class="btn btn-primary ms-auto" data-go>Create</button>
+    </div>
 </form>
+
+@if (Model.AppIds.Count > 0)
+{
+    <h2 class="home-h">Registered apps</h2>
+    <div class="users-list">
+        @foreach (var id in Model.AppIds)
+        {
+            <div class="users-item">
+                <span class="users-av">@char.ToUpperInvariant(id[0])</span>
+                <a class="users-name" asp-page="Details" asp-route-id="@id" title="@id">@id</a>
+            </div>
+        }
+    </div>
+}

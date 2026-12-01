@@ -65,6 +65,37 @@ public class AuditTests : IClassFixture<DoormanFactory>
     }
 
     [Fact]
+    public async Task Account_page_renders_its_tabs()
+    {
+        var html = await (await SignedIn(false)).GetStringAsync("/account");
+        Assert.DoesNotContain("@Active", html); // a Razor call inside an attribute once rendered as literal text
+        Assert.DoesNotContain("@Pane", html);
+        Assert.Contains("nav-link active", html);
+        Assert.Contains("tab-pane fade active show", html);
+    }
+
+    [Fact]
+    public async Task Admin_can_search_with_the_query_box()
+    {
+        var c = await SignedIn(true);
+        using (var scope = _f.Services.CreateScope())
+        {
+            var w = scope.ServiceProvider.GetRequiredService<AuditWriter>();
+            await w.WriteAsync("q.gamma", appId: "q-app-one", ip: "10.9.8.7");
+            await w.WriteAsync("q.delta", appId: "q-app-two");
+        }
+        var byKey = await c.GetStringAsync("/admin/audit?q=app:q-app-one");
+        Assert.Contains("q.gamma", byKey);
+        Assert.DoesNotContain("q.delta", byKey);
+        var byWords = await c.GetStringAsync("/admin/audit?q=q.delta+q-app-two");
+        Assert.Contains("q.delta", byWords);
+        Assert.DoesNotContain("q.gamma", byWords);
+        var byIp = await c.GetStringAsync("/admin/audit?q=ip:10.9.8");
+        Assert.Contains("q.gamma", byIp);
+        Assert.DoesNotContain("q.delta", byIp);
+    }
+
+    [Fact]
     public async Task Hourly_prune_deletes_old_audit_events_and_ended_sessions()
     {
         var (_, uid) = await SignedInAs(false); // creates a live Session
@@ -88,5 +119,24 @@ public class AuditTests : IClassFixture<DoormanFactory>
         Assert.Contains("prune.new", types);
         var ids = await db.UserSessions.Select(s => s.Id).ToListAsync();
         Assert.Equal(new[] { "live" }, ids.Where(i => i is "revoked" or "idle" or "old" or "live"));
+    }
+
+    [Fact]
+    public async Task CountLive_skips_revoked_idle_and_too_old_sessions()
+    {
+        var (_, uid) = await SignedInAs(false);
+        using var scope = _f.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
+        var sessions = scope.ServiceProvider.GetRequiredService<SessionService>();
+        var before = await sessions.CountLiveAsync();
+        var now = _f.Time.GetUtcNow().UtcDateTime;
+        db.UserSessions.AddRange(
+            new UserSession { Id = "c-revoked", UserId = uid, Created = now, LastSeen = now, RevokedAt = now },
+            new UserSession { Id = "c-idle", UserId = uid, Created = now.AddDays(-20), LastSeen = now.AddDays(-15) },
+            new UserSession { Id = "c-old", UserId = uid, Created = now.AddDays(-31), LastSeen = now },
+            new UserSession { Id = "c-live", UserId = uid, Created = now, LastSeen = now });
+        await db.SaveChangesAsync();
+
+        Assert.Equal(before + 1, await sessions.CountLiveAsync());
     }
 }

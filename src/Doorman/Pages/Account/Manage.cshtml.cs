@@ -13,6 +13,26 @@ public class ManageModel(UserManager<DoormanUser> users, SignInManager<DoormanUs
     public string? CurrentSessionId => User.FindFirstValue(AuthSetup.SessionClaim);
     public string? Message { get; private set; }
     public List<string> Errors { get; } = [];
+    /// <summary>Which tab opens: "sessions", "apps" or (default) the password form.</summary>
+    [BindProperty(SupportsGet = true)] public string? Tab { get; set; }
+
+    /// <summary>"Edge auf Windows" from a User-Agent string; the full string stays available as a tooltip.</summary>
+    public static string Device(string? ua)
+    {
+        if (string.IsNullOrWhiteSpace(ua)) return "Unbekanntes Gerät";
+        // Order matters: Edge and Opera also say Chrome, Chrome also says Safari, iPhones also say Mac OS X.
+        var browser = ua.Contains("Edg/") ? "Edge" : ua.Contains("OPR/") ? "Opera" : ua.Contains("Firefox/") ? "Firefox"
+            : ua.Contains("Chrome/") || ua.Contains("CriOS/") ? "Chrome" : ua.Contains("Safari/") ? "Safari" : null;
+        var os = ua.Contains("Windows") ? "Windows" : ua.Contains("iPhone") || ua.Contains("iPad") ? "iOS" : ua.Contains("Android") ? "Android"
+            : ua.Contains("Mac OS X") ? "macOS" : ua.Contains("Linux") ? "Linux" : null;
+        return (browser, os) switch
+        {
+            (not null, not null) => $"{browser} auf {os}",
+            (not null, null) => browser,
+            (null, not null) => os,
+            _ => "Unbekanntes Gerät",
+        };
+    }
 
     private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
@@ -51,6 +71,6 @@ public class ManageModel(UserManager<DoormanUser> users, SignInManager<DoormanUs
             await sessions.RevokeAsync(id);
             await audit.WriteAsync("session.revoked", UserId, ip: HttpContext.ClientIp(), details: new { sessionId = id, by = "user" });
         }
-        return RedirectToPage();
+        return RedirectToPage(new { tab = "sessions" });
     }
 }

@@ -1,6 +1,6 @@
 @page "/register"
 @model Doorman.Pages.Account.RegisterModel
-@{ ViewData["Title"] = "Registrieren"; }
+@{ ViewData["Title"] = "Registrieren"; Layout = "_AuthLayout"; }
 
 <h1>Registrieren</h1>
 @if (!Model.CodeUsable)
