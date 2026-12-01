@@ -63,6 +63,7 @@ public class SignInTests : IAsyncLifetime
     readonly FakeDoorman _doorman;
     readonly List<DoormanUser> _hookCalls = [];
     readonly Dictionary<string, string> _jar = [];
+    bool _hookThrows;
     WebApplication _app = null!;
     HttpClient _client = null!;
 
@@ -82,7 +83,7 @@ public class SignInTests : IAsyncLifetime
             o.RedirectUri = "http://localhost/auth/callback";
             o.SessionStore = _store;
             o.SecureCookies = false; // TestServer is plain http
-            o.OnUser = u => { _hookCalls.Add(u); return Task.FromResult("local-7"); };
+            o.OnUser = u => { if (_hookThrows) throw new InvalidOperationException("db down"); _hookCalls.Add(u); return Task.FromResult("local-7"); };
         });
         b.Services.AddHttpClient("doorman-sdk").ConfigurePrimaryHttpMessageHandler(() => _doorman);
         _app = b.Build();
@@ -177,6 +178,16 @@ public class SignInTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         Assert.Equal(0, _store.Count);
         Assert.Empty(_doorman.TokenRequests);
+    }
+
+    [Fact]
+    public async Task A_throwing_user_hook_fails_the_request_with_500()
+    {
+        _hookThrows = true;
+        var res = await SignIn();
+
+        Assert.Equal(HttpStatusCode.InternalServerError, res.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Get("/auth/user")).StatusCode);
     }
 
     [Fact]

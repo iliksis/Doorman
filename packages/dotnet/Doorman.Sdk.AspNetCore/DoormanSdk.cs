@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
@@ -111,13 +112,22 @@ public static class DoormanSdkExtensions
                         p.FindFirstValue("sub")!,
                         p.FindFirstValue("name") ?? "",
                         p.FindAll("roles").Select(c => c.Value).ToArray());
-                    var id = await s.OnUser(user);
+                    string id;
+                    try { id = await s.OnUser(user); }
+                    catch (Exception e) { throw new UserHookException(e); }
                     ((ClaimsIdentity)p.Identity!).AddClaim(new Claim(LocalIdClaim, id));
                 };
                 o.Events.OnRemoteFailure = ctx =>
                 {
                     var denied = ctx.Request.Query["error"] == "access_denied";
-                    if (denied) ctx.Response.Redirect(s.DeniedPath); else ctx.Response.StatusCode = 400;
+                    if (denied) ctx.Response.Redirect(s.DeniedPath);
+                    else
+                    {
+                        // Logged so a bad client secret (invalid_client) is visible; the response carries no detail.
+                        ctx.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Doorman.Sdk")
+                            .LogError(ctx.Failure, "Doorman sign-in failed");
+                        ctx.Response.StatusCode = ctx.Failure is UserHookException ? 500 : 400;
+                    }
                     ctx.HandleResponse();
                     return Task.CompletedTask;
                 };
@@ -150,6 +160,8 @@ public static class DoormanSdkExtensions
     static string SafeReturnUrl(string? url) =>
         url is ['/', not ('/' or '\\'), ..] || url == "/" ? url : "/";
 }
+
+sealed class UserHookException(Exception inner) : Exception("The OnUser hook threw.", inner);
 
 /// <summary>Cookie ticket store: the cookie carries a random key, the ticket lives in the App's store under its hash.</summary>
 sealed class TicketStore(IOptions<DoormanSdkOptions> options, TimeProvider time) : ITicketStore
