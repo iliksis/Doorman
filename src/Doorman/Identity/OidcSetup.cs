@@ -67,7 +67,7 @@ public static class OidcSetup
     }
 
     private static async Task<IResult> Authorize(HttpContext ctx, IOpenIddictApplicationManager apps,
-        IOpenIddictAuthorizationManager authorizations, UserManager<DoormanUser> users, TimeProvider time)
+        IOpenIddictAuthorizationManager authorizations, UserManager<DoormanUser> users, TimeProvider time, DoormanDbContext db)
     {
         var request = ctx.GetOpenIddictServerRequest()!;
         var cookie = await ctx.AuthenticateAsync(AuthSetup.Scheme);
@@ -78,6 +78,9 @@ public static class OidcSetup
         var sid = cookie.Principal!.FindFirstValue(AuthSetup.SessionClaim)!;
         var user = (await users.FindByIdAsync(cookie.Principal.FindFirstValue(ClaimTypes.NameIdentifier)!))!;
         var app = (await apps.FindByClientIdAsync(request.ClientId!))!; // the server already validated the client
+        // Spec §3: no Grant, no access.
+        if (!await db.Grants.AnyAsync(g => g.UserId == user.Id && g.AppId == request.ClientId))
+            return Results.Forbid(Denied("access_denied", "You have no access to this App."), [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
 
         var identity = new ClaimsIdentity("Doorman", Claims.Name, Claims.Role);
         identity.SetClaim(Claims.Subject, user.Id).SetClaim(Claims.Name, user.DisplayName is { Length: > 0 } n ? n : user.UserName);
@@ -101,6 +104,21 @@ public static class OidcSetup
         return Results.SignIn(new ClaimsPrincipal(identity), authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
+    private static AuthenticationProperties Denied(string error, string description) => new(new Dictionary<string, string?>
+    {
+        [OpenIddictServerAspNetCoreConstants.Properties.Error] = error,
+        [OpenIddictServerAspNetCoreConstants.Properties.ErrorDescription] = description,
+    });
+
+    // JSON_ARRAY keeps `roles` an array even with one element (ADR 0002). It must be set at the token endpoint: the authorization code
+    // and refresh token store claims without value types, which collapses a single-element array to a string.
+    private static void SetRoles(ClaimsIdentity identity, string role)
+    {
+        identity.RemoveClaims("roles");
+        identity.AddClaim(new Claim("roles", JsonSerializer.Serialize(new[] { role }), "JSON_ARRAY")
+            .SetDestinations(Destinations.AccessToken, Destinations.IdentityToken));
+    }
+
     private static async Task<IResult> Token(HttpContext ctx, AuditWriter audit, DoormanDbContext db, SessionService sessions)
     {
         var request = ctx.GetOpenIddictServerRequest()!;
@@ -114,13 +132,20 @@ public static class OidcSetup
             if (await sessions.RejectionAsync(rsid) is { } reason)
             {
                 await audit.WriteAsync("refresh.rejected", principal.GetClaim(Claims.Subject), request.ClientId, ctx.ClientIp(), new { sessionId = rsid, reason });
-                return Results.Forbid(new AuthenticationProperties(new Dictionary<string, string?>
-                {
-                    [OpenIddictServerAspNetCoreConstants.Properties.Error] = Errors.InvalidGrant,
-                    [OpenIddictServerAspNetCoreConstants.Properties.ErrorDescription] = "The session is no longer valid.",
-                }), [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
+                return Results.Forbid(Denied(Errors.InvalidGrant, "The session is no longer valid."),
+                    [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
             }
         }
+        // Spec §3: the Grant must still exist; the roles claim is rebuilt from it on every code exchange and refresh.
+        var sub = principal.GetClaim(Claims.Subject);
+        var role = await db.Grants.Where(g => g.UserId == sub && g.AppId == request.ClientId).Select(g => g.Role).FirstOrDefaultAsync();
+        if (role is null)
+        {
+            if (request.IsRefreshTokenGrantType())
+                await audit.WriteAsync("refresh.rejected", sub, request.ClientId, ctx.ClientIp(), new { reason = "grant removed" });
+            return Results.Forbid(Denied(Errors.InvalidGrant, "The user has no access to this App."), [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
+        }
+        SetRoles((ClaimsIdentity)principal.Identity!, role);
         if (request.IsAuthorizationCodeGrantType() && principal.FindFirstValue(AuthSetup.SessionClaim) is { } sid)
         {
             // Once per App and Session: the Details text is the dedup key.
