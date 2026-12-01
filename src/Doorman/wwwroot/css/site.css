@@ -52,7 +52,7 @@ body { margin-bottom: 0; }
 }
 .app-shell .i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .app-shell .brand { display: flex; align-items: center; gap: 8px; padding: 4px 12px 16px; color: #fff; font-weight: 600; font-size: 16px; text-decoration: none; }
-.app-shell .brand i { width: 22px; height: 22px; border-radius: 50%; background: var(--brass); }
+.app-shell .brand i { width: 22px; height: 22px; background: url(/icon-brass.svg) center/contain no-repeat; }
 .app-shell .nl { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 12px; border-radius: 8px; color: var(--sb-text); text-decoration: none; white-space: nowrap; transition: background-color 150ms ease-out; }
 .app-shell .nl:hover { background: var(--sb-hover); color: var(--sb-text); }
 .app-shell .nl[aria-current=page] { background: var(--sb-active); color: #fff; }
@@ -99,7 +99,7 @@ body { margin-bottom: 0; }
 .auth-card { width: 100%; max-width: 400px; padding: 32px 28px; background: #ffffff; border-radius: 20px;
   box-shadow: 0 8px 24px rgba(0,0,0,.08), inset 0 0 0 1px rgba(212,169,79,.45); animation: auth-rise 220ms cubic-bezier(.23,1,.32,1); }
 .auth-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; font-weight: 600; font-size: 18px; }
-.auth-brand i { width: 34px; height: 34px; border-radius: 50%; background: #d4a94f; }
+.auth-brand i { width: 34px; height: 34px; background: url(/icon.svg) center/contain no-repeat; }
 .auth-card h1 { font-size: 24px; margin-bottom: 4px; }
 .auth-card .sub { margin: 0 0 24px; color: #737373; font-size: 14px; }
 .auth-card .form-control { height: 42px; border-radius: 10px; }
