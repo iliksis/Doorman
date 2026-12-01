@@ -1,0 +1,36 @@
+@page "/admin/apps/{id}"
+@model Doorman.Pages.Admin.Apps.DetailsModel
+@{ ViewData["Title"] = Model.Id; }
+<h1>@Model.Id</h1>
+@if (Model.Error is not null) { <div class="alert alert-danger">@Model.Error</div> }
+@if (Model.NewSecret is not null) { <div class="alert alert-success">New client secret (shown only once): <code id="secret">@Model.NewSecret</code></div> }
+<p>@(Model.Confidential ? "Confidential client" : "Public client"). Redirect URIs: @string.Join(", ", Model.RedirectUris)</p>
+@if (Model.Confidential)
+{
+    <form method="post" asp-page-handler="Renew"><button class="btn btn-outline-secondary">Renew client secret</button></form>
+}
+<h2 class="mt-4">Roles</h2>
+<ul>
+@foreach (var r in Model.Roles)
+{
+    <li>@r
+        <form method="post" asp-page-handler="DeleteRole" class="d-inline"><input type="hidden" name="name" value="@r" /><button class="btn btn-sm btn-outline-danger">Delete</button></form>
+    </li>
+}
+</ul>
+<form method="post" asp-page-handler="AddRole" class="row g-2">
+    <div class="col-auto"><input class="form-control" name="name" placeholder="Role name" required /></div>
+    <div class="col-auto"><button class="btn btn-primary">Add role</button></div>
+</form>
+<h2 class="mt-4">Delete App</h2>
+@if (Model.ConfirmDelete)
+{
+    <div class="alert alert-warning">
+        Deleting <strong>@Model.Id</strong> affects <strong>@Model.AffectedUsers</strong> user(s) and revokes all of its tokens. This can't be undone.
+        <form method="post" asp-page-handler="Delete" class="mt-2"><button class="btn btn-danger">Yes, delete this App</button> <a asp-page="Details" asp-route-id="@Model.Id">Cancel</a></form>
+    </div>
+}
+else
+{
+    <a class="btn btn-outline-danger" asp-page="Details" asp-route-id="@Model.Id" asp-route-confirmDelete="true">Delete App…</a>
+}
