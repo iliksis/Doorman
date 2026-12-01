@@ -1,37 +1,57 @@
 @page "/admin/users/{id}"
 @model Doorman.Pages.Admin.UserModel
-@{ ViewData["Title"] = Model.Subject?.UserName; }
-<h1>@Model.Subject!.UserName</h1>
-<p><a asp-page="Users">← Users</a></p>
-@if (Model.Error is not null) { <div class="alert alert-danger">@Model.Error</div> }
-
-<h2>Grants</h2>
-<table class="table table-sm align-middle">
-    <thead><tr><th>App</th><th>Role</th><th></th></tr></thead>
-    <tbody>
-    @foreach (var g in Model.Grants)
-    {
-        <tr><td>@g.AppId</td><td>@g.Role</td>
-            <td><form method="post" asp-page-handler="RemoveGrant" asp-route-id="@Model.Subject.Id"><input type="hidden" name="appId" value="@g.AppId" /><button class="btn btn-sm btn-outline-danger">Remove</button></form></td></tr>
-    }
-    </tbody>
-</table>
-<form method="post" asp-page-handler="Grant" asp-route-id="@Model.Subject.Id" class="row g-2 mb-4">
-    <div class="col-auto"><select class="form-select" name="appId">
-        @foreach (var app in Model.Roles.Select(r => r.AppId).Distinct()) { <option>@app</option> }
-    </select></div>
-    <div class="col-auto"><select class="form-select" name="role">
-        @foreach (var r in Model.Roles) { <option value="@r.Name">@r.AppId: @r.Name</option> }
-    </select></div>
-    <div class="col-auto"><button class="btn btn-primary">Give or change Grant</button></div>
-</form>
-
-<h2>Access</h2>
+@{
+    ViewData["Title"] = Model.Subject?.UserName;
+    var user = Model.Subject!;
+    var name = user.UserName ?? "";
+    var granted = Model.Grants.ToDictionary(g => g.AppId, g => g.Role);
+    // Every app with roles, sorted by name whether or not the user has a grant; a grant on an app that lost its roles stays visible.
+    var apps = Model.Roles.Select(r => r.AppId).Concat(granted.Keys).Distinct()
+        .OrderBy(a => a, StringComparer.OrdinalIgnoreCase).ToList();
+}
+<a class="ud-back" asp-page="Users">← Users</a>
+<div class="ud-head">
+    <span class="ud-av@(user.IsDeactivated ? " off" : "")">@name[..Math.Min(2, name.Length)].ToUpperInvariant()</span>
+    <div class="ud-who">
+        <h1>@name</h1>
+        <div class="ud-badges">
+            @if (user.IsAdmin) { <span class="users-bg ad">Admin</span> }
+            @if (user.IsDeactivated) { <span class="users-bg off">Deactivated</span> }
+        </div>
+    </div>
+    <div class="ud-acts">
+        <form method="post" asp-page-handler="ResetLink" asp-route-id="@user.Id"><button class="btn btn-outline-secondary btn-sm">Create reset link</button></form>
+        <form method="post" asp-page-handler="RevokeSessions" asp-route-id="@user.Id"><button class="btn btn-outline-danger btn-sm" disabled="@(Model.LiveSessions == 0)">Revoke @Model.LiveSessions @(Model.LiveSessions == 1 ? "session" : "sessions")</button></form>
+    </div>
+</div>
 @if (Model.ResetLink is not null)
 {
-    <div class="alert alert-warning">Reset link (shown once, valid 24 hours):
-        <input id="reset-link" class="form-control my-2" readonly value="@Model.ResetLink" />
-        <button type="button" class="btn btn-sm btn-secondary" onclick="navigator.clipboard.writeText(document.getElementById('reset-link').value)">Copy</button></div>
+    <div class="ud-reset">
+        <div>Reset link, shown once, valid 24 hours</div>
+        <input id="reset-link" class="form-control" readonly value="@Model.ResetLink" aria-label="Reset link" />
+        <button type="button" class="btn btn-sm btn-secondary" onclick="navigator.clipboard.writeText(document.getElementById('reset-link').value)">Copy</button>
+    </div>
 }
-<form method="post" asp-page-handler="ResetLink" asp-route-id="@Model.Subject.Id" class="d-inline"><button class="btn btn-outline-secondary">Create Reset link</button></form>
-<form method="post" asp-page-handler="RevokeSessions" asp-route-id="@Model.Subject.Id" class="d-inline"><button class="btn btn-outline-danger">Revoke @Model.LiveSessions Session(s)</button></form>
+@if (Model.Error is not null) { <div class="alert alert-danger" role="alert">@Model.Error</div> }
+
+<h2 class="ud-h">@granted.Count of @apps.Count @(apps.Count == 1 ? "app" : "apps")</h2>
+@if (apps.Count == 0) { <p class="text-muted">No apps with roles yet</p> }
+<div class="ud-grid">
+    @foreach (var app in apps)
+    {
+        var current = granted.GetValueOrDefault(app);
+        var roles = Model.Roles.Where(r => r.AppId == app).Select(r => r.Name).ToList();
+        if (current is not null && !roles.Contains(current)) roles.Add(current);
+        <form method="post" asp-page-handler="Grant" asp-route-id="@user.Id" class="ud-tile@(current is null ? "" : " on")">
+            <input type="hidden" name="appId" value="@app" />
+            <span class="ud-app" title="@app">@app</span>
+            <div class="ud-seg" role="group" aria-label="Role in @app">
+                <button class="none" aria-pressed="@(current is null ? "true" : "false")" disabled="@(current is null)" asp-page-handler="RemoveGrant" asp-route-id="@user.Id">No access</button>
+                @foreach (var r in roles)
+                {
+                    <button name="role" value="@r" aria-pressed="@(r == current ? "true" : "false")" disabled="@(r == current)">@r</button>
+                }
+            </div>
+        </form>
+    }
+</div>

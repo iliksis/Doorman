@@ -173,6 +173,29 @@ a.home-stat:hover { box-shadow: inset 0 0 0 1px var(--brass); color: var(--text)
 .users-kb:hover { background: #f4f4f5; }
 .users-empty { margin: 0; padding: 24px; color: var(--muted); }
 
+/* ---- Admin user detail: one tile per app, click the role ---- */
+.ud-back { display: inline-block; margin-bottom: 12px; color: var(--muted); text-decoration: none; font-size: 14px; }
+.ud-back:hover { color: var(--text); }
+.ud-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.ud-av { width: 48px; height: 48px; border-radius: 50%; background: #f1dfc0; color: var(--sb); display: grid; place-items: center; font-weight: 600; font-size: 17px; flex: none; }
+.ud-av.off { background: #eee; color: #888; }
+.ud-who { flex: 1; min-width: 200px; }
+.ud-who h1 { margin: 0; font-size: 24px; overflow-wrap: anywhere; }
+.ud-badges { display: flex; gap: 6px; flex-wrap: wrap; min-height: 22px; }
+.ud-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.ud-reset { margin-bottom: 16px; padding: 12px 16px; border-radius: 12px; background: #fdf6e3; box-shadow: inset 0 0 0 1px rgba(212,169,79,.55); }
+.ud-reset input { margin: 8px 0; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+.ud-h { margin: 24px 0 8px; font-size: 14px; color: var(--muted); font-weight: 500; }
+.ud-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.ud-tile { margin: 0; padding: 16px; display: flex; flex-direction: column; gap: 12px; background: #fff; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
+.ud-tile.on { box-shadow: inset 0 0 0 2px var(--sb); }
+.ud-app { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ud-seg { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px; border-radius: 10px; background: #f4f4f5; }
+.ud-seg button { flex: 1 1 auto; border: 0; background: none; padding: 5px 10px; border-radius: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; transition: background-color 150ms ease-out, color 150ms ease-out; }
+.ud-seg button:hover:not(:disabled) { color: var(--text); }
+.ud-seg button[aria-pressed=true] { background: #fff; color: var(--sb); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.ud-seg button.none[aria-pressed=true] { color: var(--muted); }
+
 /* ---- Admin apps: guided create ---- */
 .wiz { max-width: 560px; margin: 0 auto 8px; padding: 20px; background: #ffffff; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
 .wiz fieldset { border: 0; padding: 0; margin: 0; }
