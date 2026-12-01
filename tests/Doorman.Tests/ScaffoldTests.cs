@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Doorman.Audit;
 using Doorman.Data;
 using Microsoft.Data.Sqlite;
@@ -49,5 +50,20 @@ public class ScaffoldTests : IClassFixture<DoormanFactory>
         Assert.NotEmpty(keys);
         Assert.All(keys, x => { Assert.Contains("EncryptedKey", x); Assert.DoesNotContain("masterKey", x); });
         Assert.Equal("secret", Microsoft.AspNetCore.DataProtection.DataProtectionCommonExtensions.Unprotect(protector, payload));
+    }
+
+    [Fact]
+    public void Key_ring_survives_a_restart()
+    {
+        using var first = new DoormanFactory();
+        var payload = Protect(first, "secret");
+        // A second host on the same DB must load the stored (encrypted) key instead of minting a new one.
+        using var second = new DoormanFactory(first.DbPath);
+        Assert.Equal("secret", Unprotect(second, payload));
+
+        static string Protect(DoormanFactory f, string v) => f.Services.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()
+            .CreateProtector("t").Protect(v);
+        static string Unprotect(DoormanFactory f, string v) => f.Services.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()
+            .CreateProtector("t").Unprotect(v);
     }
 }

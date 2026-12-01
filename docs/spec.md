@@ -174,7 +174,7 @@ See [Litestream on Fly with Tigris](https://github.com/iliksis/Doorman/issues/8)
 - **Entrypoint:** `litestream replicate -exec "dotnet /app/Doorman.dll"`, with `restore-if-db-not-exists: true` in `litestream.yml`.
 - **Tigris:** `endpoint` and `region: auto` are set explicitly in `litestream.yml`.
 - **Shutdown:** `kill_timeout` is 30 seconds, so Litestream's final sync finishes.
-- **Data Protection keys:** stored in SQLite, encrypted with the OIDC encryption certificate (`Oidc__EncryptionCertificate`). A copy of `auth.db` alone cannot forge or decrypt cookies. Rotating that certificate needs the old one kept available until the key ring is re-encrypted; today only the current one is loaded, so rotating it signs everyone out.
+- **Data Protection keys:** stored in SQLite, encrypted with the OIDC encryption certificate (`Oidc__EncryptionCertificate`). Keys created before this change stay plaintext until they expire (about 90 days); delete the `DataProtectionKeys` rows once at rollout to force re-encryption (this signs everyone out). Rotating that certificate needs the old one kept available until the key ring is re-encrypted; today only the current one is loaded, so rotating it signs everyone out.
 - **Certificates:** come from Fly secrets (§3).
 - **Deploys:** only after a green CI run.
 - **Runbook:** `docs/operations.md` covers first setup, `create-admin`, key rotation and the restore test. The restore test runs once before go-live and after every Litestream upgrade: start a machine without a volume, restore, run `PRAGMA integrity_check`, and compare the user count.
