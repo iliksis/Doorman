@@ -12,6 +12,7 @@ builder.Services.AddDbContextFactory<DoormanDbContext>((sp, o) =>
     o.UseSqlite($"Data Source={DatabasePath(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>())}").UseOpenIddict());
 builder.Services.AddScoped<AuditWriter>();
 builder.Services.AddScoped<GrantService>();
+builder.Services.AddScoped<UserImport>();
 builder.Services.AddDoormanAuth();
 builder.AddDoormanOidc();
 builder.Services.AddHostedService<Doorman.Identity.PruneService>();
@@ -32,6 +33,12 @@ using (var scope = app.Services.CreateScope())
     db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
 }
 
+if (args.FirstOrDefault() == "import-users")
+{
+    using var cli = app.Services.CreateScope();
+    return await UserImport.RunCliAsync(cli.ServiceProvider, args, Console.Out);
+}
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error");
@@ -45,6 +52,7 @@ app.MapStaticAssets().AllowAnonymous();
 app.MapRazorPages().WithStaticAssets();
 
 app.Run();
+return 0;
 
 public partial class Program
 {

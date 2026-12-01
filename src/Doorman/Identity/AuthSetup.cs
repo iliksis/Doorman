@@ -24,7 +24,7 @@ public static class AuthSetup
             o.Lockout.MaxFailedAccessAttempts = 5;
             o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
             o.Lockout.AllowedForNewUsers = true;
-        }).AddEntityFrameworkStores<DoormanDbContext>().AddSignInManager();
+        }).AddEntityFrameworkStores<DoormanDbContext>().AddSignInManager().AddDefaultTokenProviders(); // reset tokens: 24h by default, matching the spec
 
         services.AddAuthentication(Scheme).AddCookie(Scheme, o =>
         {
