@@ -4,7 +4,22 @@
     ViewData["Title"] = "Doorman";
 }
 
-<h1>Doorman</h1>
-<form method="post" asp-page="/Account/Logout">
-    <button type="submit" class="btn btn-secondary">Abmelden</button>
-</form>
+<div class="home-hero">
+    <h1>Willkommen zurück, @User.Identity?.Name</h1>
+    <p>
+        @if (Model.SignedInSince is { } since) { <text>Angemeldet seit @since.ToString("dd.MM.yyyy HH:mm") UTC · </text> }
+        @Model.SessionCount aktive @(Model.SessionCount == 1 ? "Sitzung" : "Sitzungen")
+    </p>
+    <a class="go" asp-page="/Account/Manage">Konto verwalten</a>
+</div>
+
+@if (Model.FailedLogins is > 0 and var failed)
+{
+    <div class="home-alert" role="status">
+        <b>@failed fehlgeschlagene @(failed == 1 ? "Anmeldung" : "Anmeldungen")</b> in den letzten 24 Stunden
+        <a asp-page="/Admin/Audit">Audit log →</a>
+    </div>
+}
+
+<h2 class="home-h">Meine Apps</h2>
+<p>Noch keine Apps.</p>
