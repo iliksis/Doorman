@@ -61,7 +61,7 @@ jobs:
         working-directory: packages/js
       - run: npm run build
         working-directory: packages/js
-      - name: Stamp lockstep version (after ci: the lockfile still says 0.1.0)
+      - name: "Stamp lockstep version (after ci: the lockfile still says 0.1.0)"
         working-directory: packages/js
         run: |
           for f in $PKGS; do
