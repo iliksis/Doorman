@@ -51,4 +51,21 @@ public class SessionService(DoormanDbContext db, TimeProvider time)
         s.RevokedAt = time.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync();
     }
+
+    /// <summary>Ends all of the user's live Sessions except one; returns how many.</summary>
+    public async Task<int> RevokeOthersAsync(string userId, string keepSessionId)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        return await db.UserSessions.Where(x => x.UserId == userId && x.Id != keepSessionId && x.RevokedAt == null)
+            .ExecuteUpdateAsync(x => x.SetProperty(y => y.RevokedAt, now));
+    }
+
+    /// <summary>The user's live Sessions, newest first.</summary>
+    public async Task<List<UserSession>> LiveForUserAsync(string userId)
+    {
+        var rows = await db.UserSessions.Where(x => x.UserId == userId && x.RevokedAt == null).ToListAsync();
+        var now = time.GetUtcNow().UtcDateTime;
+        return rows.Where(x => now - x.LastSeen <= MaxInactivity && now - x.Created <= MaxAge)
+            .OrderByDescending(x => x.Created).ToList();
+    }
 }

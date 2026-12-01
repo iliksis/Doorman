@@ -1,0 +1,50 @@
+@page "/account"
+@model Doorman.Pages.Account.ManageModel
+@{
+    ViewData["Title"] = "Mein Konto";
+}
+
+<h1>Mein Konto</h1>
+
+<h2>Passwort ändern</h2>
+<form method="post" asp-page-handler="Password">
+    @if (Model.Message is { } m) { <p class="text-success">@m</p> }
+    @foreach (var e in Model.Errors) { <p class="text-danger">@e</p> }
+    <div class="mb-3">
+        <label for="CurrentPassword" class="form-label">Aktuelles Passwort</label>
+        <input id="CurrentPassword" name="CurrentPassword" type="password" class="form-control" autocomplete="current-password" />
+    </div>
+    <div class="mb-3">
+        <label for="NewPassword" class="form-label">Neues Passwort</label>
+        <input id="NewPassword" name="NewPassword" type="password" class="form-control" autocomplete="new-password" />
+    </div>
+    <button type="submit" class="btn btn-primary">Passwort ändern</button>
+    <p class="form-text">Alle anderen Sitzungen werden beendet.</p>
+</form>
+
+<h2 class="mt-4">Meine Sitzungen</h2>
+<table class="table">
+    <thead><tr><th>IP</th><th>Browser</th><th>Angemeldet</th><th>Zuletzt aktiv</th><th></th></tr></thead>
+    <tbody>
+    @foreach (var s in Model.Sessions)
+    {
+        <tr>
+            <td>@s.Ip</td>
+            <td>@s.UserAgent</td>
+            <td>@s.Created.ToString("u")</td>
+            <td>@s.LastSeen.ToString("u")</td>
+            <td>
+                @if (s.Id == Model.CurrentSessionId) { <span>Diese Sitzung</span> }
+                else
+                {
+                    <form method="post" asp-page-handler="Revoke"><input type="hidden" name="id" value="@s.Id" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Beenden</button></form>
+                }
+            </td>
+        </tr>
+    }
+    </tbody>
+</table>
+
+<h2 class="mt-4">Meine Apps</h2>
+<p>Noch keine Apps.</p>
