@@ -10,7 +10,11 @@ _Avoid_: Client (except for OAuth protocol terms such as client ID or public/con
 
 **Session**:
 A user's signed-in state at Doorman itself, which can be listed and revoked.
-_Avoid_: Using "session" for an App's own sign-in state
+_Avoid_: Using a bare "session" for an App's own sign-in state (say App session)
+
+**App session**:
+An App's own record of one user's sign-in, holding the tokens Doorman issued to that App. It ends when Doorman rejects its refresh, not on a timer of its own.
+_Avoid_: Session (on its own, which means a Doorman Session)
 
 **Role**:
 A named level of rights that an App defines in Doorman, such as `EDITOR`. Only the App gives it meaning.
@@ -31,3 +35,7 @@ _Avoid_: Password reset token, recovery link
 **App credential**:
 A credential that an App issues and checks itself without Doorman, such as a calendar feed URL or an API token.
 _Avoid_: Token (on its own, which means a Doorman-issued OAuth token)
+
+**App SDK**:
+A published package that an App installs to sign users in through Doorman and keep that sign-in alive by the App integration contract.
+_Avoid_: Client package, client library
