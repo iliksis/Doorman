@@ -65,6 +65,27 @@ public class AuditTests : IClassFixture<DoormanFactory>
     }
 
     [Fact]
+    public async Task Admin_can_search_with_the_query_box()
+    {
+        var c = await SignedIn(true);
+        using (var scope = _f.Services.CreateScope())
+        {
+            var w = scope.ServiceProvider.GetRequiredService<AuditWriter>();
+            await w.WriteAsync("q.gamma", appId: "q-app-one", ip: "10.9.8.7");
+            await w.WriteAsync("q.delta", appId: "q-app-two");
+        }
+        var byKey = await c.GetStringAsync("/admin/audit?q=app:q-app-one");
+        Assert.Contains("q.gamma", byKey);
+        Assert.DoesNotContain("q.delta", byKey);
+        var byWords = await c.GetStringAsync("/admin/audit?q=q.delta+q-app-two");
+        Assert.Contains("q.delta", byWords);
+        Assert.DoesNotContain("q.gamma", byWords);
+        var byIp = await c.GetStringAsync("/admin/audit?q=ip:10.9.8");
+        Assert.Contains("q.gamma", byIp);
+        Assert.DoesNotContain("q.delta", byIp);
+    }
+
+    [Fact]
     public async Task Hourly_prune_deletes_old_audit_events_and_ended_sessions()
     {
         var (_, uid) = await SignedInAs(false); // creates a live Session

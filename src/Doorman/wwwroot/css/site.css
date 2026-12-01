@@ -175,3 +175,25 @@ body { margin-bottom: 0; }
 .wiz-opt:has(input:focus-visible) { outline: 2px solid var(--brass); outline-offset: 2px; }
 .wiz-done { max-width: 560px; margin: 0 auto 14px; padding: 14px 16px; border-radius: 12px; background: #fff8e6; box-shadow: inset 0 0 0 1px var(--brass); }
 .wiz-done code { display: block; margin: 8px 0; padding: 8px 10px; background: #fff; border-radius: 8px; color: #2a1517; overflow-wrap: anywhere; }
+
+/* ---- Admin audit: console log ---- */
+.audit-q { display: flex; gap: 8px; margin-bottom: 8px; }
+.audit-q .form-control { font-family: ui-monospace, Consolas, monospace; font-size: 13px; height: 38px; border-radius: 10px; }
+.audit-q .form-control:focus { border-color: var(--brass); box-shadow: 0 0 0 2px var(--brass); }
+.audit-q .btn-primary { --bs-btn-bg: #6e2530; --bs-btn-border-color: #6e2530; --bs-btn-hover-bg: #7d2b38; --bs-btn-hover-border-color: #7d2b38; --bs-btn-active-bg: #5c1e28; --bs-btn-active-border-color: #5c1e28; font-weight: 600; }
+.audit-hint { color: var(--muted); font-size: 12.5px; }
+.audit-hint code { background: #fff; padding: 1px 6px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); color: var(--sb); }
+.audit-log { font: 12.5px ui-monospace, Consolas, monospace; max-height: 70vh; overflow: auto; padding: 4px 0; background: #fffdf9; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
+.audit-row { display: flex; gap: 12px; align-items: center; height: 26px; padding: 0 14px 0 11px; border-left: 3px solid transparent; white-space: nowrap; }
+.audit-row:hover { background: #faf3e9; }
+.audit-row.bad { border-left-color: #c4372e; background: #fdf5f4; }
+.audit-row.warn { border-left-color: var(--brass); }
+.audit-row.ok { border-left-color: #3a9d5d; }
+.audit-row span { overflow: hidden; text-overflow: ellipsis; }
+.audit-row .t { flex: none; color: var(--muted); }
+.audit-row .e { flex: none; width: 170px; font-weight: 600; }
+.audit-row .w { flex: none; width: 130px; }
+.audit-row .a { flex: none; width: 80px; color: var(--muted); }
+.audit-row .ip { flex: none; width: 120px; color: var(--muted); }
+.audit-row .dd { flex: 1; min-width: 0; color: #777; }
+@media (max-width: 900px) { .audit-row .a, .audit-row .ip { display: none; } }

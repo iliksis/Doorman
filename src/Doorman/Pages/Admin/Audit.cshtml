@@ -1,26 +1,38 @@
 @page "/admin/audit"
 @model Doorman.Pages.Admin.AuditModel
-@{ ViewData["Title"] = "Audit log"; }
+@{
+    ViewData["Title"] = "Audit log";
+    string Tone(string type) => type switch
+    {
+        "login.failed" or "login.lockout" or "refresh.rejected" => "bad",
+        "app.deleted" or "app.secret.renewed" or "session.revoked" or "user.admin_changed" or "grant.removed" or "reset.link_created" => "warn",
+        "login.succeeded" => "ok",
+        _ => "",
+    };
+}
 <h1>Audit log</h1>
-<form method="get" class="row g-2 mb-3">
-    <div class="col-auto"><input class="form-control" name="user" value="@Model.UserFilter" placeholder="User" /></div>
-    <div class="col-auto"><input class="form-control" name="app" value="@Model.App" placeholder="App" /></div>
-    <div class="col-auto"><input class="form-control" name="eventType" value="@Model.EventType" placeholder="Event type" /></div>
-    <div class="col-auto"><button class="btn btn-primary">Filter</button></div>
+<p class="text-muted">One line per event, newest first, times in UTC. Filter with a query.</p>
+<form method="get" class="audit-q">
+    <input class="form-control" type="search" name="q" value="@Model.Query" placeholder="user:mia type:login.failed 192.168" aria-label="Query" autocomplete="off" />
+    <button class="btn btn-primary">Filter</button>
+    @if (!string.IsNullOrWhiteSpace(Model.Query)) { <a class="btn btn-outline-secondary" asp-page="Audit">Clear</a> }
 </form>
-<table class="table table-sm">
-    <thead><tr><th>Time (UTC)</th><th>Event</th><th>User</th><th>App</th><th>IP</th><th>Details</th></tr></thead>
-    <tbody>
+<p class="audit-hint">Keys: <code>user:</code> <code>app:</code> <code>type:</code> <code>ip:</code> · any other word searches everything · @Model.Rows.Count events</p>
+<div class="audit-log">
     @foreach (var r in Model.Rows)
     {
-        <tr>
-            <td>@r.Event.Timestamp.ToString("yyyy-MM-dd HH:mm:ss")</td><td>@r.Event.EventType</td>
-            <td>@(r.UserName ?? r.Event.UserId)</td><td>@r.Event.AppId</td><td>@r.Event.Ip</td><td>@r.Event.Details</td>
-        </tr>
+        <div class="audit-row @Tone(r.Event.EventType)">
+            <span class="t">@r.Event.Timestamp.ToString("yyyy-MM-dd HH:mm:ss")</span>
+            <span class="e">@r.Event.EventType</span>
+            <span class="w" title="@(r.UserName ?? r.Event.UserId)">@(r.UserName ?? r.Event.UserId ?? "—")</span>
+            <span class="a" title="@r.Event.AppId">@r.Event.AppId</span>
+            <span class="ip">@r.Event.Ip</span>
+            <span class="dd" title="@r.Event.Details">@r.Event.Details</span>
+        </div>
     }
-    </tbody>
-</table>
+    @if (Model.Rows.Count == 0) { <p class="users-empty">No events match.</p> }
+</div>
 @if (Model.Truncated)
 {
-    <p class="text-muted">Showing the newest 500 events. Narrow the filter to see older ones.</p>
+    <p class="text-muted mt-3">Showing the newest 500 events. Narrow the filter to see older ones.</p>
 }
