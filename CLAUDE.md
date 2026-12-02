@@ -40,7 +40,7 @@ Single ASP.NET Core Razor Pages project (`src/Doorman`) that is both the login/a
 - All time goes through `TimeProvider`; all timestamps are UTC `DateTime` (SQLite can't query `DateTimeOffset`).
 - Deployment is exactly one Fly.io machine + volume with Litestream backup to Tigris (`fly.toml`, `litestream.yml`, `docs/operations.md`). CI is three path-filtered workflows (`ci.yml` server tests, `sdk-dotnet.yml`, `sdk-js.yml`) on PRs and `main`; `deploy.yml` deploys after `CI` succeeds on `main`, whose push filter lists only deploy inputs — keep it in step with what the `Dockerfile` copies.
 
-Tests (`tests/Doorman.Tests`) are integration tests: `DoormanFactory` boots the real app against a temp SQLite file with a `FakeTimeProvider` and generated certs, and strips hosted services (the prune job). Use one factory per test class.
+Tests (`tests/Doorman.Tests`) are integration tests: `DoormanFactory` boots the real app against a temp SQLite file with a `FakeTimeProvider` and generated certs, and strips hosted services (the prune job). Use one factory per test class. Shared plumbing lives there too (`NewClient`, `AddUserAsync`, `SignedInClientAsync`, `Db`), and `FormPosting` posts Razor forms with the antiforgery token (`PostFormAsync`, `LoginAsync`, `LoginAtAsync`); use them instead of re-declaring helpers.
 
 ## Docs
 

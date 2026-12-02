@@ -12,39 +12,21 @@ namespace Doorman.Tests;
 
 public class AuditTests : IClassFixture<DoormanFactory>
 {
-    private const string Password = "correct horse battery";
     private readonly DoormanFactory _f;
     public AuditTests(DoormanFactory f) => _f = f;
-
-    private async Task<(HttpClient C, string UserId)> SignedInAs(bool admin)
-    {
-        var name = "u" + Guid.NewGuid().ToString("N")[..8];
-        var user = new DoormanUser { UserName = name, IsAdmin = admin };
-        using (var scope = _f.Services.CreateScope())
-            Assert.True((await scope.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>().CreateAsync(user, Password)).Succeeded);
-        var c = _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        var page = await c.GetStringAsync("/login");
-        var token = System.Text.RegularExpressions.Regex.Match(page, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
-        var r = await c.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
-            { ["Username"] = name, ["Password"] = Password, ["__RequestVerificationToken"] = token }));
-        Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
-        return (c, user.Id);
-    }
-
-    private async Task<HttpClient> SignedIn(bool admin) => (await SignedInAs(admin)).C;
 
     [Fact]
     public async Task Non_admin_gets_403_and_anonymous_is_sent_to_login()
     {
-        Assert.Equal(HttpStatusCode.Forbidden, (await (await SignedIn(false)).GetAsync("/admin/audit")).StatusCode);
-        var anon = _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.Forbidden, (await (await _f.SignedInClientAsync(false)).GetAsync("/admin/audit")).StatusCode);
+        var anon = _f.NewClient();
         Assert.Equal(HttpStatusCode.Redirect, (await anon.GetAsync("/admin/audit")).StatusCode);
     }
 
     [Fact]
     public async Task Admin_can_filter_by_user_app_and_event_type()
     {
-        var c = await SignedIn(true);
+        var c = await _f.SignedInClientAsync(true);
         using (var scope = _f.Services.CreateScope())
         {
             var w = scope.ServiceProvider.GetRequiredService<AuditWriter>();
@@ -67,7 +49,7 @@ public class AuditTests : IClassFixture<DoormanFactory>
     [Fact]
     public async Task Account_page_renders_its_tabs()
     {
-        var html = await (await SignedIn(false)).GetStringAsync("/account");
+        var html = await (await _f.SignedInClientAsync(false)).GetStringAsync("/account");
         Assert.DoesNotContain("@Active", html); // a Razor call inside an attribute once rendered as literal text
         Assert.DoesNotContain("@Pane", html);
         Assert.Contains("nav-link active", html);
@@ -77,7 +59,7 @@ public class AuditTests : IClassFixture<DoormanFactory>
     [Fact]
     public async Task Admin_can_search_with_the_query_box()
     {
-        var c = await SignedIn(true);
+        var c = await _f.SignedInClientAsync(true);
         using (var scope = _f.Services.CreateScope())
         {
             // The IP comes from the request; outside one, write the row directly.
@@ -100,7 +82,9 @@ public class AuditTests : IClassFixture<DoormanFactory>
     [Fact]
     public async Task Hourly_prune_deletes_old_audit_events_and_ended_sessions()
     {
-        var (_, uid) = await SignedInAs(false); // creates a live Session
+        var user = await _f.AddUserAsync();
+        await _f.SignedInClientAsync(user.UserName); // creates a live Session
+        var uid = user.Id;
         using var scope = _f.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
         var now = _f.Time.GetUtcNow().UtcDateTime;
@@ -128,7 +112,9 @@ public class AuditTests : IClassFixture<DoormanFactory>
     [Fact]
     public async Task CountLive_skips_revoked_idle_and_too_old_sessions()
     {
-        var (_, uid) = await SignedInAs(false);
+        var user = await _f.AddUserAsync();
+        await _f.SignedInClientAsync(user.UserName);
+        var uid = user.Id;
         using var scope = _f.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
         var sessions = scope.ServiceProvider.GetRequiredService<SessionService>();

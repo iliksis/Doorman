@@ -2,7 +2,6 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Doorman.Data;
 using Doorman.Identity;
 using Microsoft.AspNetCore.Identity;
@@ -15,7 +14,6 @@ namespace Doorman.Tests;
 
 public class OidcTests : IClassFixture<DoormanFactory>
 {
-    private const string Password = "correct horse battery";
     private const string Redirect = "https://app.example/callback";
     private readonly DoormanFactory _f;
     public OidcTests(DoormanFactory f) => _f = f;
@@ -28,7 +26,7 @@ public class OidcTests : IClassFixture<DoormanFactory>
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>();
             var u = new DoormanUser { UserName = "alice", DisplayName = "Alice A." };
-            Assert.True((await users.CreateAsync(u, Password)).Succeeded);
+            Assert.True((await users.CreateAsync(u, DoormanFactory.Password)).Succeeded);
             userId = u.Id;
             await scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>().CreateAsync(new OpenIddictApplicationDescriptor
             {
@@ -48,7 +46,7 @@ public class OidcTests : IClassFixture<DoormanFactory>
 
         var verifier = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var challenge = Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        var c = _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var c = _f.NewClient();
 
         var authorize = "/connect/authorize?client_id=testapp&response_type=code&scope=openid%20profile%20offline_access" +
             $"&redirect_uri={Uri.EscapeDataString(Redirect)}&state=xyz&code_challenge={challenge}&code_challenge_method=S256";
@@ -57,11 +55,7 @@ public class OidcTests : IClassFixture<DoormanFactory>
         var loginUrl = r.Headers.Location!.OriginalString;
         Assert.Contains("/login", loginUrl);
 
-        var page = await c.GetStringAsync(loginUrl);
-        var token = Regex.Match(page, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
-        var returnUrl = System.Web.HttpUtility.HtmlDecode(Regex.Match(page, "name=\"ReturnUrl\"[^>]*value=\"([^\"]*)\"").Groups[1].Value);
-        r = await c.PostAsync(loginUrl, new FormUrlEncodedContent(new Dictionary<string, string>
-            { ["Username"] = "alice", ["Password"] = Password, ["ReturnUrl"] = returnUrl, ["__RequestVerificationToken"] = token }));
+        r = await c.LoginAtAsync(loginUrl, "alice");
         Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
 
         r = await c.GetAsync(r.Headers.Location!.OriginalString);
@@ -126,7 +120,7 @@ public class OidcTests : IClassFixture<DoormanFactory>
     public async Task Authorize_without_pkce_challenge_is_rejected()
     {
         await SeedApp("pkce-app");
-        var c = _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var c = _f.NewClient();
         var r = await c.GetAsync($"/connect/authorize?client_id=pkce-app&response_type=code&scope=openid&redirect_uri={Uri.EscapeDataString(Redirect)}");
         // Errors go back to the redirect_uri, never to the login page.
         Assert.DoesNotContain("/login", r.Headers.Location?.OriginalString ?? "");
@@ -138,7 +132,7 @@ public class OidcTests : IClassFixture<DoormanFactory>
     public async Task Token_exchange_with_wrong_code_verifier_fails()
     {
         await SeedApp("pkce-app");
-        var c = _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var c = _f.NewClient();
         var res = await c.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "authorization_code", ["code"] = "bogus", ["redirect_uri"] = Redirect,

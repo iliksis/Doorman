@@ -11,25 +11,17 @@ namespace Doorman.Tests;
 
 public class InviteTests : IClassFixture<DoormanFactory>
 {
-    private const string Password = "correct horse battery";
     private readonly DoormanFactory _f;
     public InviteTests(DoormanFactory f) => _f = f;
 
     // A distinct client IP per client keeps the per-IP rate limit on /register (spec §8) out of these tests.
     private HttpClient NewClient()
     {
-        var c = _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var c = _f.NewClient();
         c.DefaultRequestHeaders.Add("Fly-Client-IP", $"10.{Random.Shared.Next(256)}.{Random.Shared.Next(256)}.{Random.Shared.Next(1, 255)}");
         return c;
     }
     private static string Unique() => "u" + Guid.NewGuid().ToString("N")[..8];
-
-    private static async Task<HttpResponseMessage> Post(HttpClient c, string url, Dictionary<string, string> form, string formPage)
-    {
-        var page = await c.GetStringAsync(formPage);
-        form["__RequestVerificationToken"] = Regex.Match(page, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
-        return await c.PostAsync(url, new FormUrlEncodedContent(form));
-    }
 
     private async Task<string> NewApp()
     {
@@ -50,14 +42,8 @@ public class InviteTests : IClassFixture<DoormanFactory>
         return code;
     }
 
-    private Task<HttpResponseMessage> Register(string code, string username, string password = Password) =>
-        Post(NewClient(), $"/register?code={code}", new() { ["Code"] = code, ["Username"] = username, ["Password"] = password }, "/login"); // any form page: the antiforgery token isn't page-specific
-
-    private async Task<T> Query<T>(Func<DoormanDbContext, Task<T>> q)
-    {
-        using var scope = _f.Services.CreateScope();
-        return await q(scope.ServiceProvider.GetRequiredService<DoormanDbContext>());
-    }
+    private Task<HttpResponseMessage> Register(string code, string username, string password = DoormanFactory.Password) =>
+        NewClient().PostFormAsync($"/register?code={code}", new() { ["Code"] = code, ["Username"] = username, ["Password"] = password }, "/login"); // any form page: the antiforgery token isn't page-specific
 
     [Fact]
     public async Task Registration_creates_the_user_with_the_invites_grants_and_marks_it_used()
@@ -67,7 +53,7 @@ public class InviteTests : IClassFixture<DoormanFactory>
         var name = Unique();
         Assert.Equal(HttpStatusCode.Redirect, (await Register(code, name)).StatusCode);
 
-        var (grant, used, events, hashOnly) = await Query(async db =>
+        var (grant, used, events, hashOnly) = await _f.Db(async db =>
         {
             var u = await db.Users.SingleAsync(x => x.UserName == name);
             var inv = await db.Invites.SingleAsync(i => i.UsedBy == u.Id);
@@ -81,7 +67,7 @@ public class InviteTests : IClassFixture<DoormanFactory>
         Assert.Contains("invite.redeemed", events);
 
         // the new user can sign in
-        Assert.Equal(HttpStatusCode.Redirect, (await Post(NewClient(), "/login", new() { ["Username"] = name, ["Password"] = Password }, "/login")).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await NewClient().LoginAsync(name)).StatusCode);
     }
 
     [Fact]
@@ -93,7 +79,7 @@ public class InviteTests : IClassFixture<DoormanFactory>
         var r = await Register(code, second);
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         Assert.Contains("text-danger", await r.Content.ReadAsStringAsync());
-        Assert.False(await Query(db => db.Users.AnyAsync(u => u.UserName == second)));
+        Assert.False(await _f.Db(db => db.Users.AnyAsync(u => u.UserName == second)));
     }
 
     [Fact]
@@ -113,9 +99,9 @@ public class InviteTests : IClassFixture<DoormanFactory>
         {
             var name = Unique();
             Assert.Contains("text-danger", await (await Register(code, name)).Content.ReadAsStringAsync());
-            Assert.False(await Query(db => db.Users.AnyAsync(u => u.UserName == name)));
+            Assert.False(await _f.Db(db => db.Users.AnyAsync(u => u.UserName == name)));
         }
-        Assert.Contains("invite.revoked", await Query(db => db.AuditEvents.Select(e => e.EventType).ToListAsync()));
+        Assert.Contains("invite.revoked", await _f.Db(db => db.AuditEvents.Select(e => e.EventType).ToListAsync()));
     }
 
     [Fact]
@@ -125,16 +111,16 @@ public class InviteTests : IClassFixture<DoormanFactory>
         var code = await NewInvite(app);
         var taken = Unique();
         using (var scope = _f.Services.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>().CreateAsync(new DoormanUser { UserName = taken }, Password);
-        var grantsBefore = await Query(db => db.Grants.CountAsync());
+            await scope.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>().CreateAsync(new DoormanUser { UserName = taken }, DoormanFactory.Password);
+        var grantsBefore = await _f.Db(db => db.Grants.CountAsync());
 
         Assert.Contains("text-danger", await (await Register(code, taken)).Content.ReadAsStringAsync()); // name taken
         var weak = Unique();
         Assert.Contains("text-danger", await (await Register(code, weak, "short")).Content.ReadAsStringAsync());
 
-        Assert.False(await Query(db => db.Users.AnyAsync(u => u.UserName == weak)));
-        Assert.Equal(grantsBefore, await Query(db => db.Grants.CountAsync()));
-        Assert.Equal(0, await Query(db => db.Invites.CountAsync(i => i.UsedAt != null && i.Grants.Any(g => g.AppId == app))));
+        Assert.False(await _f.Db(db => db.Users.AnyAsync(u => u.UserName == weak)));
+        Assert.Equal(grantsBefore, await _f.Db(db => db.Grants.CountAsync()));
+        Assert.Equal(0, await _f.Db(db => db.Invites.CountAsync(i => i.UsedAt != null && i.Grants.Any(g => g.AppId == app))));
         Assert.Equal(HttpStatusCode.Redirect, (await Register(code, Unique())).StatusCode);
     }
 
@@ -144,11 +130,11 @@ public class InviteTests : IClassFixture<DoormanFactory>
         var app = await NewApp();
         var admin = Unique();
         using (var scope = _f.Services.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>().CreateAsync(new DoormanUser { UserName = admin, IsAdmin = true }, Password);
+            await scope.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>().CreateAsync(new DoormanUser { UserName = admin, IsAdmin = true }, DoormanFactory.Password);
         var c = NewClient();
-        await Post(c, "/login", new() { ["Username"] = admin, ["Password"] = Password }, "/login");
+        await c.PostFormAsync("/login", new() { ["Username"] = admin, ["Password"] = DoormanFactory.Password }, "/login");
 
-        var created = await (await Post(c, "/admin/invites/new", new() { [$"Roles[{app}]"] = "USER", ["Days"] = "3" }, "/admin/invites/new")).Content.ReadAsStringAsync();
+        var created = await (await c.PostFormAsync("/admin/invites/new", new() { [$"Roles[{app}]"] = "USER", ["Days"] = "3" }, "/admin/invites/new")).Content.ReadAsStringAsync();
         var code = Regex.Match(created, "register\\?code=([\\w-]+)").Groups[1].Value;
         Assert.NotEmpty(code);
         Assert.DoesNotContain("register?code=", await c.GetStringAsync("/admin/invites")); // shown once
@@ -158,8 +144,8 @@ public class InviteTests : IClassFixture<DoormanFactory>
         _f.Time.Advance(TimeSpan.FromSeconds(1));
         // revoke a second one
         var second = await NewInvite(app);
-        var id = await Query(db => db.Invites.OrderByDescending(i => i.Created).Select(i => i.Id).FirstAsync());
-        await Post(c, "/admin/invites?handler=Revoke", new() { ["id"] = id }, "/admin/invites");
+        var id = await _f.Db(db => db.Invites.OrderByDescending(i => i.Created).Select(i => i.Id).FirstAsync());
+        await c.PostFormAsync("/admin/invites?handler=Revoke", new() { ["id"] = id }, "/admin/invites");
         Assert.Contains("text-danger", await (await Register(second, Unique())).Content.ReadAsStringAsync());
     }
 
@@ -186,7 +172,7 @@ public class InviteTests : IClassFixture<DoormanFactory>
         Assert.Equal(HttpStatusCode.OK, empty.StatusCode);
         Assert.Contains("text-danger", await empty.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.OK, (await Register("", name)).StatusCode);
-        Assert.False(await Query(db => db.Users.AnyAsync(u => u.UserName == name)));
+        Assert.False(await _f.Db(db => db.Users.AnyAsync(u => u.UserName == name)));
         Assert.Equal(HttpStatusCode.Redirect, (await Register(code + " ", name)).StatusCode); // invite wasn't consumed by the failures
     }
 
@@ -203,9 +189,9 @@ public class InviteTests : IClassFixture<DoormanFactory>
     {
         var name = Unique();
         using (var scope = _f.Services.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>().CreateAsync(new DoormanUser { UserName = name }, Password);
+            await scope.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>().CreateAsync(new DoormanUser { UserName = name }, DoormanFactory.Password);
         var c = NewClient();
-        await Post(c, "/login", new() { ["Username"] = name, ["Password"] = Password }, "/login");
+        await c.PostFormAsync("/login", new() { ["Username"] = name, ["Password"] = DoormanFactory.Password }, "/login");
         Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/admin/invites")).StatusCode);
     }
 
@@ -218,6 +204,6 @@ public class InviteTests : IClassFixture<DoormanFactory>
             .CreateAsync(new OpenIddict.Abstractions.OpenIddictApplicationDescriptor { ClientId = app, ClientType = "public" });
         await NewInvite(app);
         await scope.ServiceProvider.GetRequiredService<GrantService>().DeleteAppAsync(app);
-        Assert.False(await Query(db => db.InviteGrants.AnyAsync(g => g.AppId == app)));
+        Assert.False(await _f.Db(db => db.InviteGrants.AnyAsync(g => g.AppId == app)));
     }
 }

@@ -39,12 +39,6 @@ public class ImportUsersTests : IClassFixture<DoormanFactory>
     private static string Export(params (int Id, string User, string Role)[] u) =>
         JsonSerializer.Serialize(u.Select(x => new { id = x.Id, username = x.User, displayName = x.User + "!", role = x.Role }));
 
-    private async Task<T> Db<T>(Func<DoormanDbContext, Task<T>> f)
-    {
-        using var s = _f.Services.CreateScope();
-        return await f(s.ServiceProvider.GetRequiredService<DoormanDbContext>());
-    }
-
     [Fact]
     public async Task Dry_run_reports_without_writing()
     {
@@ -53,8 +47,8 @@ public class ImportUsersTests : IClassFixture<DoormanFactory>
         var (code, output, dir) = await Cli(app, Export((1, name, "member")), dry: true);
         Assert.Equal(0, code);
         Assert.Contains("create", output);
-        Assert.False(await Db(d => d.Users.AnyAsync(u => u.UserName == name)));
-        Assert.False(await Db(d => d.AuditEvents.AnyAsync(e => e.EventType == "import-users" && e.AppId == app)));
+        Assert.False(await _f.Db(d => d.Users.AnyAsync(u => u.UserName == name)));
+        Assert.False(await _f.Db(d => d.AuditEvents.AnyAsync(e => e.EventType == "import-users" && e.AppId == app)));
         Assert.False(File.Exists(Path.Combine(dir, $"{app}-mapping.json")));
     }
 
@@ -66,12 +60,12 @@ public class ImportUsersTests : IClassFixture<DoormanFactory>
         var (code, output, dir) = await Cli(app, Export((7, name, "admin")));
         Assert.Equal(0, code);
         Assert.Contains($"Reset link for {name}: ", output);
-        var user = await Db(d => d.Users.SingleAsync(u => u.UserName == name));
+        var user = await _f.Db(d => d.Users.SingleAsync(u => u.UserName == name));
         Assert.Null(user.PasswordHash);
-        Assert.Equal("admin", (await Db(d => d.Grants.SingleAsync(g => g.UserId == user.Id && g.AppId == app))).Role);
+        Assert.Equal("admin", (await _f.Db(d => d.Grants.SingleAsync(g => g.UserId == user.Id && g.AppId == app))).Role);
         var map = JsonSerializer.Deserialize<Dictionary<string, string>>(await File.ReadAllTextAsync(Path.Combine(dir, $"{app}-mapping.json")))!;
         Assert.Equal(user.Id, map["7"]);
-        Assert.True(await Db(d => d.AuditEvents.AnyAsync(e => e.EventType == "import-users" && e.AppId == app)));
+        Assert.True(await _f.Db(d => d.AuditEvents.AnyAsync(e => e.EventType == "import-users" && e.AppId == app)));
     }
 
     [Fact]
@@ -84,9 +78,9 @@ public class ImportUsersTests : IClassFixture<DoormanFactory>
         var (code, output, _) = await Cli(b, Export((99, name.ToUpperInvariant(), "viewer")));
         Assert.Equal(0, code);
         Assert.Contains("merge", output);
-        Assert.Equal(1, await Db(d => d.Users.CountAsync(u => u.UserName == name)));
-        var id = (await Db(d => d.Users.SingleAsync(u => u.UserName == name))).Id;
-        Assert.Equal(2, await Db(d => d.Grants.CountAsync(g => g.UserId == id)));
+        Assert.Equal(1, await _f.Db(d => d.Users.CountAsync(u => u.UserName == name)));
+        var id = (await _f.Db(d => d.Users.SingleAsync(u => u.UserName == name))).Id;
+        Assert.Equal(2, await _f.Db(d => d.Grants.CountAsync(g => g.UserId == id)));
     }
 
     [Fact]
@@ -98,8 +92,8 @@ public class ImportUsersTests : IClassFixture<DoormanFactory>
         var (code, output, dir) = await Cli(app, Export((1, name, "admin")));
         Assert.Equal(1, code);
         Assert.Contains("conflict", output);
-        var id = (await Db(d => d.Users.SingleAsync(u => u.UserName == name))).Id;
-        Assert.Equal("member", (await Db(d => d.Grants.SingleAsync(g => g.UserId == id && g.AppId == app))).Role);
+        var id = (await _f.Db(d => d.Users.SingleAsync(u => u.UserName == name))).Id;
+        Assert.Equal("member", (await _f.Db(d => d.Grants.SingleAsync(g => g.UserId == id && g.AppId == app))).Role);
         Assert.Equal("{}", (await File.ReadAllTextAsync(Path.Combine(dir, $"{app}-mapping.json"))).Replace(" ", "").Replace("\n", "").Replace("\r", ""));
     }
 
@@ -110,12 +104,12 @@ public class ImportUsersTests : IClassFixture<DoormanFactory>
         var name = "rep" + Guid.NewGuid().ToString("N")[..6];
         var json = Export((3, name, "member"));
         await Cli(app, json);
-        var grants = await Db(d => d.Grants.CountAsync());
+        var grants = await _f.Db(d => d.Grants.CountAsync());
         var (code, output, dir) = await Cli(app, json);
         Assert.Equal(0, code);
         Assert.Contains("unchanged", output);
-        Assert.Equal(grants, await Db(d => d.Grants.CountAsync()));
-        var user = await Db(d => d.Users.SingleAsync(u => u.UserName == name));
+        Assert.Equal(grants, await _f.Db(d => d.Grants.CountAsync()));
+        var user = await _f.Db(d => d.Users.SingleAsync(u => u.UserName == name));
         Assert.Contains(user.Id, await File.ReadAllTextAsync(Path.Combine(dir, $"{app}-mapping.json")));
         Assert.Contains("Reset link", output); // still has no password
     }
@@ -140,9 +134,9 @@ public class ImportUsersTests : IClassFixture<DoormanFactory>
             Assert.Equal(1, code);
             Assert.Equal(5, output.Split("conflict").Length - 1);
         }
-        Assert.True(await Db(d => d.Users.AnyAsync(u => u.UserName == ok)));
-        Assert.False(await Db(d => d.Users.AnyAsync(u => u.UserName == "Jürgen K")));
-        Assert.Equal(1, await Db(d => d.Grants.CountAsync(g => g.AppId == app)));
+        Assert.True(await _f.Db(d => d.Users.AnyAsync(u => u.UserName == ok)));
+        Assert.False(await _f.Db(d => d.Users.AnyAsync(u => u.UserName == "Jürgen K")));
+        Assert.Equal(1, await _f.Db(d => d.Grants.CountAsync(g => g.AppId == app)));
     }
 
     [Fact]
