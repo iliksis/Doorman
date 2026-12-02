@@ -42,6 +42,15 @@ public class SelfServiceTests : IClassFixture<DoormanFactory>
         return c;
     }
 
+    /// <summary>Details of the user's <c>session.revoked</c> events.</summary>
+    private async Task<List<string?>> Revocations(string name)
+    {
+        using var scope = _f.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
+        return await db.AuditEvents.Where(e => e.EventType == "session.revoked" && e.UserId == db.Users.First(u => u.UserName == name).Id)
+            .Select(e => e.Details).ToListAsync();
+    }
+
     private static async Task<HttpStatusCode> Status(HttpClient c) => (await c.GetAsync("/account")).StatusCode;
 
     [Fact]
@@ -58,6 +67,18 @@ public class SelfServiceTests : IClassFixture<DoormanFactory>
         using var scope = _f.Services.CreateScope();
         Assert.Contains("password.changed",
             await scope.ServiceProvider.GetRequiredService<DoormanDbContext>().AuditEvents.Select(e => e.EventType).ToListAsync());
+        Assert.Contains("\"reason\":\"password-changed\",\"by\":\"user\",\"actorId\":null,\"count\":1", Assert.Single(await Revocations(name)));
+    }
+
+    [Fact]
+    public async Task Password_change_without_other_sessions_writes_no_revocation()
+    {
+        var name = await AddUser();
+        var a = await SignIn(name);
+        var r = await Post(a, "/account?handler=Password",
+            new() { ["CurrentPassword"] = Password, ["NewPassword"] = "another long password" }, "/account");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Empty(await Revocations(name));
     }
 
     [Fact]
@@ -78,7 +99,8 @@ public class SelfServiceTests : IClassFixture<DoormanFactory>
         var name = await AddUser();
         var a = await SignIn(name);
         var b = await SignIn(name);
-        var other = await SignIn(await AddUser());
+        var otherName = await AddUser();
+        var other = await SignIn(otherName);
         string Ids(string html) => string.Join(",", Regex.Matches(html, "name=\"id\" value=\"([0-9a-f]+)\"").Select(m => m.Groups[1].Value));
         // b's list shows a (not itself) as revocable; revoke a from b.
         var sid = Ids(await b.GetStringAsync("/account"));
@@ -93,13 +115,13 @@ public class SelfServiceTests : IClassFixture<DoormanFactory>
         }
         await Post(b, "/account?handler=Revoke", new() { ["id"] = foreign }, "/account");
         Assert.Equal(HttpStatusCode.OK, await Status(other));
+        Assert.Empty(await Revocations(otherName));
+        Assert.Empty(await Revocations(name));
         var r = await Post(b, "/account?handler=Revoke", new() { ["id"] = sid }, "/account");
         Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
         Assert.Equal(HttpStatusCode.Redirect, await Status(a));
         Assert.Equal(HttpStatusCode.OK, await Status(b));
-        using var scope = _f.Services.CreateScope();
-        Assert.Contains("session.revoked",
-            await scope.ServiceProvider.GetRequiredService<DoormanDbContext>().AuditEvents.Select(e => e.EventType).ToListAsync());
+        Assert.Contains($"\"reason\":\"revoked-by-user\",\"by\":\"user\",\"actorId\":null,\"count\":1,\"sessionId\":\"{sid}\"", Assert.Single(await Revocations(name)));
     }
 
     [Fact]

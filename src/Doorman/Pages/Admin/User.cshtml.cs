@@ -46,7 +46,7 @@ public class UserModel(DoormanDbContext db, GrantService grants, UserAdminServic
     public async Task<IActionResult> OnPostRevokeSessionsAsync(string id)
     {
         if (!await db.Users.AnyAsync(u => u.Id == id)) return NotFound();
-        await admin.RevokeSessionsAsync(id, ActorId);
+        await admin.RevokeSessionsAsync(id, ActorId, HttpContext.ClientIp());
         return RedirectToPage(new { id });
     }
 

@@ -19,7 +19,7 @@ namespace Doorman.Identity;
 public static class OidcSetup
 {
     public static readonly TimeSpan TokenLifetime = TimeSpan.FromMinutes(10);
-    public static readonly TimeSpan RefreshLifetime = TimeSpan.FromDays(14);
+    public static readonly TimeSpan RefreshLifetime = SessionService.MaxInactivity; // ADR 0001: the Session, not the refresh token, is the limit
 
     public static void AddDoormanOidc(this WebApplicationBuilder builder)
     {
@@ -156,7 +156,7 @@ public static class OidcSetup
         return Results.SignIn(principal, authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
-    private static async Task<IResult> EndSession(HttpContext ctx, SessionService sessions, AuditWriter audit)
+    private static async Task<IResult> EndSession(HttpContext ctx, SessionService sessions)
     {
         // A bare GET must not log anyone out (any page could embed it): require an id_token_hint OpenIddict has validated.
         var hint = (await ctx.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme)).Principal;
@@ -165,11 +165,7 @@ public static class OidcSetup
         var cookie = await ctx.AuthenticateAsync(AuthSetup.Scheme);
         var userId = cookie.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
         if (cookie.Succeeded && userId == hint.GetClaim(Claims.Subject))
-        {
-            if (cookie.Principal!.FindFirstValue(AuthSetup.SessionClaim) is { } sid) await sessions.RevokeAsync(sid);
-            await audit.WriteAsync("sign-out", userId, ip: ctx.ClientIp());
-            await ctx.SignOutAsync(AuthSetup.Scheme);
-        }
+            await sessions.SignOutAsync(ctx, cookie.Principal!);
         // OpenIddict validates and performs the post_logout_redirect_uri redirect, if any.
         return Results.SignOut(authenticationSchemes: [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
     }

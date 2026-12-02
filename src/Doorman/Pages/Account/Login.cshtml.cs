@@ -44,7 +44,8 @@ public class LoginModel(UserManager<DoormanUser> users, SignInManager<DoormanUse
         }
 
         // Replace, don't stack: revoke the Session behind any cookie we're about to overwrite.
-        if (User.FindFirstValue(AuthSetup.SessionClaim) is { } oldSid) await sessions.RevokeAsync(oldSid);
+        if (User.FindFirstValue(AuthSetup.SessionClaim) is { } oldSid && User.FindFirstValue(ClaimTypes.NameIdentifier) is { } oldUser)
+            await sessions.RevokeAsync(oldUser, oldSid, SessionEndReason.Replaced, "user", null, ip);
 
         var session = await sessions.CreateAsync(user.Id, ip, Truncate(Request.Headers.UserAgent.ToString(), 256));
         var principal = await signIn.CreateUserPrincipalAsync(user);

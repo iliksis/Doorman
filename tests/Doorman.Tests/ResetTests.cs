@@ -141,6 +141,9 @@ public class ResetTests : IClassFixture<DoormanFactory>
             .Select(e => e.EventType).ToListAsync());
         Assert.Contains("reset.link_created", events);
         Assert.Contains("reset.completed", events);
+        Assert.Contains("session.revoked", events);
+        Assert.True(await Db(db => db.AuditEvents.AnyAsync(e => e.EventType == "session.revoked"
+            && e.UserId == db.Users.First(u => u.UserName == name).Id && e.Details!.Contains("\"reason\":\"password-reset\""))));
     }
 
     [Fact]

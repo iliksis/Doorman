@@ -112,7 +112,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
         using (var scope = _f.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
-            await scope.ServiceProvider.GetRequiredService<SessionService>().RevokeAsync((await db.UserSessions.SingleAsync(s => s.UserId == userId)).Id);
+            await scope.ServiceProvider.GetRequiredService<SessionService>().RevokeAsync(userId, (await db.UserSessions.SingleAsync(s => s.UserId == userId)).Id, SessionEndReason.RevokedByUser, "user", null, null);
         }
         await AssertRejected(c, refresh, "session revoked");
     }

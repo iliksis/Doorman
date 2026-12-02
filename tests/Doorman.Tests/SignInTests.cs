@@ -185,6 +185,9 @@ public class SignInTests : IClassFixture<DoormanFactory>
         Assert.Equal(2, sessions.Count);
         Assert.NotNull(sessions[0].RevokedAt);
         Assert.Null(sessions[1].RevokedAt);
+        var revoked = await Db(db => db.AuditEvents.Where(e => e.EventType == "session.revoked" && e.UserId == sessions[0].UserId)
+            .Select(e => e.Details).ToListAsync());
+        Assert.Equal($"{{\"reason\":\"replaced\",\"by\":\"user\",\"actorId\":null,\"count\":1,\"sessionId\":\"{sessions[0].Id}\"}}", Assert.Single(revoked));
     }
 
     [Fact]
@@ -236,6 +239,8 @@ public class SignInTests : IClassFixture<DoormanFactory>
         var r = await Post(c, "/logout", new(), formPage: "/");
         Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
         Assert.Equal(HttpStatusCode.Redirect, await HomeStatus(c));
-        Assert.Contains("sign-out", await Db(db => db.AuditEvents.Select(e => e.EventType).ToListAsync()));
+        var events = await Db(db => db.AuditEvents.Select(e => new { e.EventType, e.Details }).ToListAsync());
+        Assert.Contains(events, e => e.EventType == "sign-out");
+        Assert.Contains(events, e => e.EventType == "session.revoked" && e.Details!.Contains("\"reason\":\"sign-out\""));
     }
 }

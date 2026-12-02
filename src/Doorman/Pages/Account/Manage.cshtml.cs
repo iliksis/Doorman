@@ -54,8 +54,8 @@ public class ManageModel(UserManager<DoormanUser> users, SignInManager<DoormanUs
         var result = await users.ChangePasswordAsync(user, currentPassword!, newPassword ?? "");
         if (result.Succeeded)
         {
-            var ended = await sessions.RevokeOthersAsync(user.Id, CurrentSessionId);
-            await audit.WriteAsync("password.changed", user.Id, ip: HttpContext.ClientIp(), details: new { sessionsEnded = ended });
+            await audit.WriteAsync("password.changed", user.Id, ip: HttpContext.ClientIp());
+            await sessions.RevokeOthersAsync(user.Id, CurrentSessionId, SessionEndReason.PasswordChanged, "user", null, HttpContext.ClientIp());
             Message = "Passwort geändert. Alle anderen Sitzungen wurden beendet.";
         }
         else Errors.AddRange(result.Errors.Select(e => e.Description));
@@ -65,12 +65,8 @@ public class ManageModel(UserManager<DoormanUser> users, SignInManager<DoormanUs
 
     public async Task<IActionResult> OnPostRevokeAsync(string id)
     {
-        // Only the user's own Sessions: an id from someone else is ignored.
-        if ((await sessions.LiveForUserAsync(UserId)).Any(s => s.Id == id))
-        {
-            await sessions.RevokeAsync(id);
-            await audit.WriteAsync("session.revoked", UserId, ip: HttpContext.ClientIp(), details: new { sessionId = id, by = "user" });
-        }
+        // Only the user's own Sessions: an id from someone else changes nothing.
+        await sessions.RevokeAsync(UserId, id, SessionEndReason.RevokedByUser, "user", null, HttpContext.ClientIp());
         return RedirectToPage(new { tab = "sessions" });
     }
 }

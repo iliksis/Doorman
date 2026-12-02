@@ -197,6 +197,7 @@ public class AdminUsersTests : IClassFixture<DoormanFactory>
 
         await Post(c, $"/admin/users/{other}", "RevokeSessions", new());
         Assert.NotEqual(HttpStatusCode.OK, (await theirs.GetAsync("/account")).StatusCode);
-        Assert.True(await Audited("session.revoked", other));
+        var details = await Db(d => d.AuditEvents.Where(e => e.EventType == "session.revoked" && e.UserId == other).Select(e => e.Details).ToListAsync());
+        Assert.Equal($"{{\"reason\":\"revoked-by-admin\",\"by\":\"admin\",\"actorId\":\"{admin}\",\"count\":1,\"sessionId\":null}}", Assert.Single(details));
     }
 }
