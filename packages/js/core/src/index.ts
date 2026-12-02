@@ -81,10 +81,14 @@ export function createDoormanSdk(config: DoormanConfig) {
   };
 
   const customFetch = config.fetch as client.CustomFetch | undefined;
+  const issuerUrl = new URL(config.issuer);
+  // Plain http only for an issuer on this machine (local dev, tests), like Doorman's own loopback rule for redirect URIs.
+  const loopbackHttp = issuerUrl.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(issuerUrl.hostname);
   let discovered: Promise<client.Configuration> | undefined;
   const oidc = () => (discovered ??= client
-    .discovery(new URL(config.issuer), clientId, config.clientSecret, undefined, {
+    .discovery(issuerUrl, clientId, config.clientSecret, undefined, {
       [client.customFetch]: customFetch,
+      ...(loopbackHttp && { execute: [client.allowInsecureRequests] }),
     })
     .then(c => { if (customFetch) c[client.customFetch] = customFetch; return c; })
     .catch(e => { discovered = undefined; throw e; }));

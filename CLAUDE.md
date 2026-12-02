@@ -24,6 +24,8 @@ dotnet test --filter-method "*Refresh*"               # one test/class (MTP filt
 dotnet ef migrations add <Name> --project src/Doorman # dotnet-ef is a local tool: `dotnet tool restore` first
 ```
 
+`SdkEndToEndTests` also run each scenario against the JS core SDK in Node: build it first (`npm ci && npm run build` in `packages/js`), or those cases skip (they fail under `CI=true`).
+
 Browser tests (`BrowserSmokeTests`) need Playwright: after a build run `pwsh tests/Doorman.Tests/bin/<Config>/net10.0/playwright.ps1 install chromium` (CI does this, then `dotnet test --no-build`).
 
 CLI verbs go through the same binary: `dotnet run --project src/Doorman -- create-admin <user>` (also `reset-link <user>`, `import-users`). Any first arg not starting with `-` is a CLI command (`Program.cs` → `Cli.cs`); the web host never starts.
