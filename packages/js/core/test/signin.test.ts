@@ -183,6 +183,58 @@ describe('sign-in', () => {
   });
 });
 
+describe('auth routes', () => {
+  const req = (path: string, init?: RequestInit) => new Request(`https://app.test${path}`, init);
+
+  it('serves login and callback on GET, ignoring a trailing slash, and leaves other paths alone', async () => {
+    const t = setup();
+    expect((await t.sdk.handle(req('/auth/login/')))!.headers.get('location')).toContain('/connect/authorize');
+    expect((await t.sdk.handle(req('/auth/callback/?state=nope')))!.status).toBe(400);
+    expect(await t.sdk.handle(req('/auth/denied'))).toBeNull();
+    expect(t.sdk.isAuthRoute(req('/auth/logout/'))).toBe(true);
+    expect(t.sdk.isAuthRoute(req('/private'))).toBe(false);
+  });
+
+  it('answers 405 to login or callback with anything but GET', async () => {
+    const t = setup();
+    for (const path of ['/auth/login', '/auth/callback']) {
+      const r = (await t.sdk.handle(req(path, { method: 'POST' })))!;
+      expect(r.status).toBe(405);
+      expect(r.headers.get('allow')).toBe('GET');
+    }
+    expect((await t.sdk.handle(req('/auth/logout')))!.status).toBe(405);
+  });
+
+  it('redirects a denied callback to deniedPath', async () => {
+    const t = setup();
+    const { state } = await startLogin(t);
+    const r = (await t.sdk.handle(cb(state, '&error=access_denied')))!;
+    expect(r.status).toBe(303);
+    expect(r.headers.get('location')).toBe('/auth/denied');
+  });
+
+  it('uses the configured paths', async () => {
+    const sdk = createDoormanSdk({
+      issuer, clientId: 'app', clientSecret: 'secret', redirectUri: 'https://app.test/in/cb', store: new MemoryStore(),
+      onUser: async () => ({ id: 1 }), fetch: fakeIssuer().f, routes: { login: '/in', callback: '/in/cb', logout: '/out' },
+    });
+    expect(await sdk.handle(req('/auth/login'))).toBeNull();
+    expect((await sdk.handle(req('/in/cb?state=nope')))!.status).toBe(400);
+    expect(sdk.isAuthRoute(req('/out'))).toBe(true);
+  });
+
+  it('clears the session cookie only when the browser sent it, matching the exact name', async () => {
+    const t = setup();
+    const clear = async (cookie?: string) => {
+      const r = await t.sdk.resolveSession(req('/', cookie ? { headers: { cookie } } : undefined));
+      return r.status === 'anonymous' ? r.clearCookie : 'not anonymous';
+    };
+    expect(await clear()).toBeUndefined();
+    expect(await clear('my_doorman_session=x; doorman_session_login=y')).toBeUndefined();
+    expect(await clear('a=b; doorman_session=stale')).toMatch(/^doorman_session=; .*Max-Age=0/);
+  });
+});
+
 describe('sign-out', () => {
   const post = (cookie?: string) =>
     new Request('https://app.test/auth/logout', { method: 'POST', headers: cookie ? { cookie } : {} });
