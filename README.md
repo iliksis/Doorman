@@ -42,3 +42,7 @@ Apps sign in through Doorman with an App SDK, which keeps tokens server-side and
 - [docs/app-sdk-spec.md](docs/app-sdk-spec.md): how the App SDKs behave
 - [docs/operations.md](docs/operations.md): setup, key rotation, backup and restore on Fly.io
 - [docs/adr/](docs/adr): architecture decisions
+
+## License
+
+[MIT](LICENSE)

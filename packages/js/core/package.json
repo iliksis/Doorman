@@ -1,6 +1,7 @@
 {
   "name": "@iliksis/doorman-sdk",
   "version": "0.1.0",
+  "license": "MIT",
   "description": "Framework-agnostic Doorman sign-in and session manager for JS servers",
   "type": "module",
   "repository": { "type": "git", "url": "git+https://github.com/iliksis/Doorman.git", "directory": "packages/js/core" },

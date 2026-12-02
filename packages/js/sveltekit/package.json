@@ -1,6 +1,7 @@
 {
   "name": "@iliksis/doorman-sdk-sveltekit",
   "version": "0.1.0",
+  "license": "MIT",
   "description": "SvelteKit adapter for the Doorman SDK",
   "type": "module",
   "repository": { "type": "git", "url": "git+https://github.com/iliksis/Doorman.git", "directory": "packages/js/sveltekit" },
