@@ -5,12 +5,12 @@ using OpenIddict.Abstractions;
 
 namespace Doorman.Identity;
 
-/// <summary>Roles, Grants and App deletion for the admin UI. <c>actorId</c> is the Admin, recorded in the audit details.</summary>
+/// <summary>Roles, Grants and App deletion for the admin UI. The audit events record the acting Admin (<see cref="Audit.Actor"/>).</summary>
 public partial class GrantService(DoormanDbContext db, AuditWriter audit, IOpenIddictApplicationManager apps,
     IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, TimeProvider time)
 {
     /// <summary>Registers an App. Returns the client secret (shown once, stored hashed), or null for a public client.</summary>
-    public async Task<string?> CreateAppAsync(string clientId, string displayName, IEnumerable<string> redirectUris, bool confidential, string actorId, string? ip = null)
+    public async Task<string?> CreateAppAsync(string clientId, string displayName, IEnumerable<string> redirectUris, bool confidential)
     {
         if (!ClientIdPattern().IsMatch(clientId ?? ""))
             throw new InvalidOperationException("Client ID must be 1-64 characters: letters, digits, '.', '_' or '-'.");
@@ -36,19 +36,19 @@ public partial class GrantService(DoormanDbContext db, AuditWriter audit, IOpenI
         try { await apps.CreateAsync(d); }
         catch (Exception e) when (e is OpenIddictExceptions.ValidationException or DbUpdateException)
         { throw new InvalidOperationException($"App '{clientId}' couldn't be created: {e.Message}"); }
-        await audit.WriteAsync("app.created", appId: clientId, ip: ip, details: new { confidential, actorId });
+        await audit.WriteAsync("app.created", appId: clientId, details: new { confidential });
         return secret;
     }
 
     /// <summary>Replaces the client secret of a confidential App and returns the new one (shown once).</summary>
-    public async Task<string> RenewSecretAsync(string appId, string actorId, string? ip = null)
+    public async Task<string> RenewSecretAsync(string appId)
     {
         var app = await apps.FindByClientIdAsync(appId) ?? throw new InvalidOperationException($"App '{appId}' doesn't exist.");
         if (!await apps.HasClientTypeAsync(app, OpenIddictConstants.ClientTypes.Confidential))
             throw new InvalidOperationException("Public clients have no secret.");
         var secret = NewSecret();
         await apps.UpdateAsync(app, secret);
-        await audit.WriteAsync("app.secret.renewed", appId: appId, ip: ip, details: new { actorId });
+        await audit.WriteAsync("app.secret.renewed", appId: appId);
         return secret;
     }
 
@@ -57,7 +57,7 @@ public partial class GrantService(DoormanDbContext db, AuditWriter audit, IOpenI
 
     private static string NewSecret() => Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
 
-    public async Task CreateRoleAsync(string appId, string name, string actorId, string? ip = null)
+    public async Task CreateRoleAsync(string appId, string name)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Role name is required.", nameof(name));
         if (await apps.FindByClientIdAsync(appId) is null) throw new InvalidOperationException($"App '{appId}' doesn't exist.");
@@ -65,10 +65,10 @@ public partial class GrantService(DoormanDbContext db, AuditWriter audit, IOpenI
             throw new InvalidOperationException($"Role '{name}' already exists.");
         db.AppRoles.Add(new AppRole { AppId = appId, Name = name });
         await db.SaveChangesAsync();
-        await audit.WriteAsync("role.created", appId: appId, ip: ip, details: new { role = name, actorId });
+        await audit.WriteAsync("role.created", appId: appId, details: new { role = name });
     }
 
-    public async Task DeleteRoleAsync(string appId, string name, string actorId, string? ip = null)
+    public async Task DeleteRoleAsync(string appId, string name)
     {
         if (await db.Grants.AnyAsync(g => g.AppId == appId && g.Role == name))
             throw new InvalidOperationException($"Role '{name}' is still granted to users.");
@@ -78,11 +78,11 @@ public partial class GrantService(DoormanDbContext db, AuditWriter audit, IOpenI
             throw new InvalidOperationException($"Role '{name}' is still carried by an Invite.");
         if (await db.AppRoles.Where(r => r.AppId == appId && r.Name == name).ExecuteDeleteAsync() == 0)
             throw new InvalidOperationException($"Role '{name}' doesn't exist in App '{appId}'.");
-        await audit.WriteAsync("role.deleted", appId: appId, ip: ip, details: new { role = name, actorId });
+        await audit.WriteAsync("role.deleted", appId: appId, details: new { role = name });
     }
 
     /// <summary>Adds the Grant or changes its Role. A changed Role reaches the App on its next refresh.</summary>
-    public async Task SetGrantAsync(string userId, string appId, string role, string actorId, string? ip = null)
+    public async Task SetGrantAsync(string userId, string appId, string role)
     {
         if (!await db.AppRoles.AnyAsync(r => r.AppId == appId && r.Name == role))
             throw new InvalidOperationException($"Role '{role}' doesn't exist in App '{appId}'.");
@@ -93,11 +93,10 @@ public partial class GrantService(DoormanDbContext db, AuditWriter audit, IOpenI
         else if (grant.Role == role) return;
         else grant.Role = role;
         await db.SaveChangesAsync();
-        await audit.WriteAsync(previous is null ? "grant.added" : "grant.changed", userId, appId, ip,
-            details: new { role, previous, actorId });
+        await audit.WriteAsync(previous is null ? "grant.added" : "grant.changed", userId, appId, new { role, previous });
     }
 
-    public async Task RemoveGrantAsync(string userId, string appId, string actorId, string? ip = null)
+    public async Task RemoveGrantAsync(string userId, string appId)
     {
         if (await db.Grants.Where(g => g.UserId == userId && g.AppId == appId).ExecuteDeleteAsync() == 0) return;
         var app = await apps.FindByClientIdAsync(appId);
@@ -109,11 +108,11 @@ public partial class GrantService(DoormanDbContext db, AuditWriter audit, IOpenI
                 await authorizations.TryRevokeAsync(a);
             }
         }
-        await audit.WriteAsync("grant.removed", userId, appId, ip, details: new { actorId });
+        await audit.WriteAsync("grant.removed", userId, appId);
     }
 
     /// <summary>Deletes the App with its Grants, Roles and Invite Grants and revokes all of its tokens.</summary>
-    public async Task<int> DeleteAppAsync(string appId, string actorId, string? ip = null)
+    public async Task<int> DeleteAppAsync(string appId)
     {
         var app = await apps.FindByClientIdAsync(appId) ?? throw new InvalidOperationException($"App '{appId}' doesn't exist.");
         var id = (await apps.GetIdAsync(app))!;
@@ -123,7 +122,7 @@ public partial class GrantService(DoormanDbContext db, AuditWriter audit, IOpenI
         await db.InviteGrants.Where(g => g.AppId == appId).ExecuteDeleteAsync();
         await db.AppRoles.Where(r => r.AppId == appId).ExecuteDeleteAsync();
         await apps.DeleteAsync(app);
-        await audit.WriteAsync("app.deleted", appId: appId, ip: ip, details: new { grantsRemoved = affected, actorId });
+        await audit.WriteAsync("app.deleted", appId: appId, details: new { grantsRemoved = affected });
         return affected;
     }
 }

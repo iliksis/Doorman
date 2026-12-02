@@ -106,7 +106,7 @@ public class InviteTests : IClassFixture<DoormanFactory>
         {
             var id = await scope.ServiceProvider.GetRequiredService<DoormanDbContext>().Invites
                 .OrderByDescending(i => i.Created).Select(i => i.Id).FirstAsync();
-            await scope.ServiceProvider.GetRequiredService<InviteService>().RevokeAsync(id, "admin-id");
+            await scope.ServiceProvider.GetRequiredService<InviteService>().RevokeAsync(id);
         }
         _f.Time.Advance(TimeSpan.FromMinutes(2));
         foreach (var code in new[] { expired, revoked, "not-a-code" })
@@ -174,7 +174,7 @@ public class InviteTests : IClassFixture<DoormanFactory>
         using var scope = _f.Services.CreateScope();
         // GrantService.DeleteRoleAsync checks Invites before touching OpenIddict, so the real service is enough.
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            scope.ServiceProvider.GetRequiredService<GrantService>().DeleteRoleAsync(app, "USER", "admin-id"));
+            scope.ServiceProvider.GetRequiredService<GrantService>().DeleteRoleAsync(app, "USER"));
     }
 
     [Fact]
@@ -217,7 +217,7 @@ public class InviteTests : IClassFixture<DoormanFactory>
         await scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictApplicationManager>()
             .CreateAsync(new OpenIddict.Abstractions.OpenIddictApplicationDescriptor { ClientId = app, ClientType = "public" });
         await NewInvite(app);
-        await scope.ServiceProvider.GetRequiredService<GrantService>().DeleteAppAsync(app, "admin-id");
+        await scope.ServiceProvider.GetRequiredService<GrantService>().DeleteAppAsync(app);
         Assert.False(await Query(db => db.InviteGrants.AnyAsync(g => g.AppId == app)));
     }
 }

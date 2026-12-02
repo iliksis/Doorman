@@ -4,11 +4,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Doorman.Identity;
 
-/// <summary>Admin actions on users. <c>actorId</c> is the Admin, recorded in the audit details.</summary>
+/// <summary>Admin actions on users. The audit events record the acting Admin (<see cref="Audit.Actor"/>).</summary>
 public class UserAdminService(DoormanDbContext db, AuditWriter audit, SessionService sessions, ResetLinkService links,
     OpenIddict.Abstractions.IOpenIddictTokenManager tokens, OpenIddict.Abstractions.IOpenIddictAuthorizationManager authorizations)
 {
-    public async Task SetDeactivatedAsync(string userId, bool deactivated, string actorId, string? ip)
+    public async Task SetDeactivatedAsync(string userId, bool deactivated)
     {
         var user = await FindAsync(userId);
         if (user.IsDeactivated == deactivated) return;
@@ -17,30 +17,29 @@ public class UserAdminService(DoormanDbContext db, AuditWriter audit, SessionSer
         await db.SaveChangesAsync();
         if (deactivated)
         {
-            await sessions.RevokeAllAsync(userId, SessionEndReason.Deactivated, "admin", actorId, ip);
+            await sessions.RevokeAllAsync(userId, SessionEndReason.Deactivated, "admin");
             await tokens.RevokeBySubjectAsync(userId);
             await authorizations.RevokeBySubjectAsync(userId);
         }
-        await audit.WriteAsync(deactivated ? "user.deactivated" : "user.reactivated", userId, ip: ip, details: new { actorId });
+        await audit.WriteAsync(deactivated ? "user.deactivated" : "user.reactivated", userId);
     }
 
-    public async Task SetAdminAsync(string userId, bool isAdmin, string actorId)
+    public async Task SetAdminAsync(string userId, bool isAdmin)
     {
         var user = await FindAsync(userId);
         if (user.IsAdmin == isAdmin) return;
         if (!isAdmin) await EnsureNotLastAdminAsync(user);
         user.IsAdmin = isAdmin;
         await db.SaveChangesAsync();
-        await audit.WriteAsync("user.admin_changed", userId, details: new { isAdmin, actorId });
+        await audit.WriteAsync("user.admin_changed", userId, details: new { isAdmin });
     }
 
-    public async Task<string> CreateResetLinkAsync(string userId, string actorId) =>
-        await links.CreateAsync(await FindAsync(userId), actorId: actorId);
+    public async Task<string> CreateResetLinkAsync(string userId) => await links.CreateAsync(await FindAsync(userId));
 
-    public async Task RevokeSessionsAsync(string userId, string actorId, string? ip)
+    public async Task RevokeSessionsAsync(string userId)
     {
         await FindAsync(userId);
-        await sessions.RevokeAllAsync(userId, SessionEndReason.RevokedByAdmin, "admin", actorId, ip);
+        await sessions.RevokeAllAsync(userId, SessionEndReason.RevokedByAdmin, "admin");
     }
 
     private async Task<DoormanUser> FindAsync(string userId) =>

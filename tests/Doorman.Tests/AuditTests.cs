@@ -80,9 +80,11 @@ public class AuditTests : IClassFixture<DoormanFactory>
         var c = await SignedIn(true);
         using (var scope = _f.Services.CreateScope())
         {
-            var w = scope.ServiceProvider.GetRequiredService<AuditWriter>();
-            await w.WriteAsync("q.gamma", appId: "q-app-one", ip: "10.9.8.7");
-            await w.WriteAsync("q.delta", appId: "q-app-two");
+            // The IP comes from the request; outside one, write the row directly.
+            var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
+            db.AuditEvents.Add(new AuditEvent { Timestamp = _f.Time.GetUtcNow().UtcDateTime, EventType = "q.gamma", AppId = "q-app-one", Ip = "10.9.8.7" });
+            await db.SaveChangesAsync();
+            await scope.ServiceProvider.GetRequiredService<AuditWriter>().WriteAsync("q.delta", appId: "q-app-two");
         }
         var byKey = await c.GetStringAsync("/admin/audit?q=app:q-app-one");
         Assert.Contains("q.gamma", byKey);

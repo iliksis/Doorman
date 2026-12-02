@@ -26,33 +26,33 @@ public class LoginModel(UserManager<DoormanUser> users, SignInManager<DoormanUse
         {
             Burn();
             // Unknown username: record "unknown user" without the typed text.
-            await audit.WriteAsync("login.failed", ip: ip, details: new { reason = "unknown user" });
+            await audit.WriteAsync("login.failed", details: new { reason = "unknown user" });
             return Fail();
         }
         if (user.IsDeactivated)
         {
             Burn();
-            await audit.WriteAsync("login.failed", user.Id, ip: ip, details: new { reason = "deactivated" });
+            await audit.WriteAsync("login.failed", user.Id, details: new { reason = "deactivated" });
             return Fail();
         }
 
         var result = await signIn.CheckPasswordSignInAsync(user, Password, lockoutOnFailure: true);
         if (!result.Succeeded)
         {
-            await audit.WriteAsync(result.IsLockedOut ? "login.lockout" : "login.failed", user.Id, ip: ip);
+            await audit.WriteAsync(result.IsLockedOut ? "login.lockout" : "login.failed", user.Id);
             return Fail();
         }
 
         // Replace, don't stack: revoke the Session behind any cookie we're about to overwrite.
         if (User.FindFirstValue(AuthSetup.SessionClaim) is { } oldSid && User.FindFirstValue(ClaimTypes.NameIdentifier) is { } oldUser)
-            await sessions.RevokeAsync(oldUser, oldSid, SessionEndReason.Replaced, "user", null, ip);
+            await sessions.RevokeAsync(oldUser, oldSid, SessionEndReason.Replaced, "user");
 
         var session = await sessions.CreateAsync(user.Id, ip, Truncate(Request.Headers.UserAgent.ToString(), 256));
         var principal = await signIn.CreateUserPrincipalAsync(user);
         ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(AuthSetup.SessionClaim, session.Id));
         // Persistent on purpose: ADR 0001's 14-day sliding Session must survive browser restarts. Not "remember me" (spec §3 has no such option); the server-side Session enforces the real lifetime.
         await HttpContext.SignInAsync(AuthSetup.Scheme, principal, new AuthenticationProperties { IsPersistent = true });
-        await audit.WriteAsync("login.succeeded", user.Id, ip: ip);
+        await audit.WriteAsync("login.succeeded", user.Id);
         return LocalRedirect(Url.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/");
     }
 

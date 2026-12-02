@@ -57,9 +57,9 @@ public sealed class SdkEndToEndTests : IAsyncLifetime
         var redirect = _app.Url + "/auth/callback";
         using var scope = _f.Services.CreateScope();
         var grants = scope.ServiceProvider.GetRequiredService<GrantService>();
-        var secret = (await grants.CreateAppAsync(_clientId, _clientId, [redirect], true, "test"))!;
-        foreach (var role in new[] { "EDITOR", "ADMIN" }) await grants.CreateRoleAsync(_clientId, role, "test");
-        await grants.SetGrantAsync(_userId, _clientId, "EDITOR", "test");
+        var secret = (await grants.CreateAppAsync(_clientId, _clientId, [redirect], true))!;
+        foreach (var role in new[] { "EDITOR", "ADMIN" }) await grants.CreateRoleAsync(_clientId, role);
+        await grants.SetGrantAsync(_userId, _clientId, "EDITOR");
         await _app.ConfigureAsync(_doormanUrl, _clientId, secret, redirect);
         await _app.SyncClockAsync(_f.Time.GetUtcNow());
     }
@@ -131,7 +131,7 @@ public sealed class SdkEndToEndTests : IAsyncLifetime
     {
         await StartAppAsync(sdk);
         await SignInAsync();
-        await Doorman(s => s.GetRequiredService<GrantService>().SetGrantAsync(_userId, _clientId, "ADMIN", "test"));
+        await Doorman(s => s.GetRequiredService<GrantService>().SetGrantAsync(_userId, _clientId, "ADMIN"));
         Assert.Equal(["EDITOR"], await RolesAsync()); // still fresh: no refresh yet
         await ExpireAccessTokenAsync();
         Assert.Equal(["ADMIN"], await RolesAsync());
@@ -142,7 +142,7 @@ public sealed class SdkEndToEndTests : IAsyncLifetime
     {
         await StartAppAsync(sdk);
         await SignInAsync();
-        await Doorman(s => s.GetRequiredService<SessionService>().RevokeAllAsync(_userId, SessionEndReason.RevokedByAdmin, "admin", null, null));
+        await Doorman(s => s.GetRequiredService<SessionService>().RevokeAllAsync(_userId, SessionEndReason.RevokedByAdmin, "admin"));
         await ExpireAccessTokenAsync();
         Assert.Null(await RolesAsync());
         Assert.Equal(0, await _app.SessionCountAsync());
@@ -153,7 +153,7 @@ public sealed class SdkEndToEndTests : IAsyncLifetime
     {
         await StartAppAsync(sdk);
         await SignInAsync();
-        await Doorman(s => s.GetRequiredService<GrantService>().RemoveGrantAsync(_userId, _clientId, "test"));
+        await Doorman(s => s.GetRequiredService<GrantService>().RemoveGrantAsync(_userId, _clientId));
         await ExpireAccessTokenAsync();
         Assert.Null(await RolesAsync());
         Assert.Equal(0, await _app.SessionCountAsync());

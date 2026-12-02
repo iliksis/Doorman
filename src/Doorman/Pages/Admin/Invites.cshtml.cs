@@ -18,7 +18,7 @@ public class InvitesModel(DoormanDbContext db, InviteService invites, TimeProvid
 
     public async Task<IActionResult> OnPostRevokeAsync(string id)
     {
-        await invites.RevokeAsync(id, User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        await invites.RevokeAsync(id);
         return RedirectToPage();
     }
 

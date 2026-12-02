@@ -14,7 +14,7 @@ public class InviteService(DoormanDbContext db, UserManager<DoormanUser> users, 
     private const string BadCode = "Der Einladungscode ist ungültig, abgelaufen oder bereits verwendet.";
 
     /// <summary>Returns the code; it's never stored, so this is the only time it can be shown.</summary>
-    public async Task<string> CreateAsync(IReadOnlyDictionary<string, string> rolePerApp, TimeSpan lifetime, string actorId)
+    public async Task<string> CreateAsync(IReadOnlyDictionary<string, string> rolePerApp, TimeSpan lifetime, string createdBy)
     {
         if (rolePerApp.Count == 0) throw new InvalidOperationException("Choose a Role for at least one App.");
         foreach (var (appId, role) in rolePerApp)
@@ -22,20 +22,20 @@ public class InviteService(DoormanDbContext db, UserManager<DoormanUser> users, 
                 throw new InvalidOperationException($"Role '{role}' doesn't exist in App '{appId}'.");
         var code = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
         var now = time.GetUtcNow().UtcDateTime;
-        var invite = new Invite { Id = Guid.NewGuid().ToString("N"), CodeHash = Hash(code), Created = now, Expires = now + lifetime, CreatedBy = actorId };
+        var invite = new Invite { Id = Guid.NewGuid().ToString("N"), CodeHash = Hash(code), Created = now, Expires = now + lifetime, CreatedBy = createdBy };
         invite.Grants.AddRange(rolePerApp.Select(g => new InviteGrant { InviteId = invite.Id, AppId = g.Key, Role = g.Value }));
         db.Invites.Add(invite);
         await db.SaveChangesAsync();
-        await audit.WriteAsync("invite.created", details: new { inviteId = invite.Id, grants = rolePerApp, expires = invite.Expires, actorId });
+        await audit.WriteAsync("invite.created", details: new { inviteId = invite.Id, grants = rolePerApp, expires = invite.Expires });
         return code;
     }
 
-    public async Task RevokeAsync(string inviteId, string actorId)
+    public async Task RevokeAsync(string inviteId)
     {
         var now = time.GetUtcNow().UtcDateTime;
         if (await db.Invites.Where(i => i.Id == inviteId && i.UsedAt == null && i.RevokedAt == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAt, now)) == 0) return;
-        await audit.WriteAsync("invite.revoked", details: new { inviteId, actorId });
+        await audit.WriteAsync("invite.revoked", details: new { inviteId });
     }
 
     /// <summary>True while the code can still be redeemed.</summary>
@@ -48,7 +48,7 @@ public class InviteService(DoormanDbContext db, UserManager<DoormanUser> users, 
 
     /// <summary>Creates the user, copies the Invite's Grants and marks it used, all in one transaction.
     /// Returns the errors instead (code not redeemable, or the user was rejected); nothing is written then.</summary>
-    public async Task<IReadOnlyList<string>> RedeemAsync(string? code, string? username, string? password, string? ip)
+    public async Task<IReadOnlyList<string>> RedeemAsync(string? code, string? username, string? password)
     {
         if (string.IsNullOrWhiteSpace(code)) return [BadCode];
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password)) return ["Benutzername und Passwort sind erforderlich."];
@@ -70,7 +70,7 @@ public class InviteService(DoormanDbContext db, UserManager<DoormanUser> users, 
         db.Grants.AddRange(grants.Select(g => new Grant { UserId = user.Id, AppId = g.AppId, Role = g.Role }));
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        await audit.WriteAsync("invite.redeemed", user.Id, ip: ip, details: new { inviteId = id });
+        await audit.WriteAsync("invite.redeemed", user.Id, details: new { inviteId = id });
         return [];
     }
 }

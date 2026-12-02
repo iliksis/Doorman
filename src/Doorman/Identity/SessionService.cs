@@ -58,26 +58,26 @@ public class SessionService(DoormanDbContext db, TimeProvider time, AuditWriter 
     }
 
     /// <summary>Ends one of the user's Sessions; a Session ID of another user changes nothing. True if it ended one.</summary>
-    public async Task<bool> RevokeAsync(string userId, string sessionId, SessionEndReason reason, string by, string? actorId, string? ip)
+    public async Task<bool> RevokeAsync(string userId, string sessionId, SessionEndReason reason, string by)
     {
         var count = await RevokeWhere(x => x.UserId == userId && x.Id == sessionId);
-        await AuditAsync(userId, count, reason, by, actorId, ip, sessionId);
+        await AuditAsync(userId, count, reason, by, sessionId);
         return count > 0;
     }
 
     /// <summary>Ends all of the user's Sessions except one; returns how many.</summary>
-    public async Task<int> RevokeOthersAsync(string userId, string keepSessionId, SessionEndReason reason, string by, string? actorId, string? ip)
+    public async Task<int> RevokeOthersAsync(string userId, string keepSessionId, SessionEndReason reason, string by)
     {
         var count = await RevokeWhere(x => x.UserId == userId && x.Id != keepSessionId);
-        await AuditAsync(userId, count, reason, by, actorId, ip);
+        await AuditAsync(userId, count, reason, by);
         return count;
     }
 
     /// <summary>Ends all of the user's Sessions; returns how many.</summary>
-    public async Task<int> RevokeAllAsync(string userId, SessionEndReason reason, string by, string? actorId, string? ip)
+    public async Task<int> RevokeAllAsync(string userId, SessionEndReason reason, string by)
     {
         var count = await RevokeWhere(x => x.UserId == userId);
-        await AuditAsync(userId, count, reason, by, actorId, ip);
+        await AuditAsync(userId, count, reason, by);
         return count;
     }
 
@@ -85,10 +85,9 @@ public class SessionService(DoormanDbContext db, TimeProvider time, AuditWriter 
     public async Task SignOutAsync(HttpContext ctx, ClaimsPrincipal user)
     {
         var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-        var ip = ctx.ClientIp();
-        await audit.WriteAsync("sign-out", userId, ip: ip);
+        await audit.WriteAsync("sign-out", userId);
         if (userId is not null && user.FindFirstValue(AuthSetup.SessionClaim) is { } sid)
-            await RevokeAsync(userId, sid, SessionEndReason.SignOut, "user", null, ip);
+            await RevokeAsync(userId, sid, SessionEndReason.SignOut, "user");
         await ctx.SignOutAsync(AuthSetup.Scheme);
     }
 
@@ -125,12 +124,12 @@ public class SessionService(DoormanDbContext db, TimeProvider time, AuditWriter 
             .ExecuteUpdateAsync(x => x.SetProperty(y => y.RevokedAt, now));
     }
 
-    private async Task AuditAsync(string userId, int count, SessionEndReason reason, string by, string? actorId, string? ip, string? sessionId = null)
+    private async Task AuditAsync(string userId, int count, SessionEndReason reason, string by, string? sessionId = null)
     {
         if (count == 0) return;
-        await audit.WriteAsync("session.revoked", userId, ip: ip, details: new
+        await audit.WriteAsync("session.revoked", userId, details: new
         {
-            reason = JsonNamingPolicy.KebabCaseLower.ConvertName(reason.ToString()), by, actorId, count, sessionId,
+            reason = JsonNamingPolicy.KebabCaseLower.ConvertName(reason.ToString()), by, count, sessionId,
         });
     }
 }

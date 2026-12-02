@@ -30,7 +30,7 @@ public class IndexModel(IOpenIddictApplicationManager apps, GrantService grants)
         try
         {
             var uris = (redirectUris ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            NewSecret = await grants.CreateAppAsync(clientId?.Trim() ?? "", displayName ?? "", uris, confidential, User.FindFirstValue(ClaimTypes.NameIdentifier)!, HttpContext.ClientIp());
+            NewSecret = await grants.CreateAppAsync(clientId?.Trim() ?? "", displayName ?? "", uris, confidential);
             CreatedApp = clientId!.Trim();
             (FormClientId, FormDisplayName, FormRedirectUris, FormConfidential) = ("", "", "", true);
         }

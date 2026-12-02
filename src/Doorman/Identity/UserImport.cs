@@ -19,7 +19,6 @@ public record ImportResult(IReadOnlyList<ImportLine> Lines, IReadOnlyDictionary<
 public class UserImport(UserManager<DoormanUser> users, DoormanDbContext db, GrantService grants, AuditWriter audit,
     IOpenIddictApplicationManager apps, ResetLinkService resetLinks)
 {
-    private const string Actor = "cli:import-users";
     private record ExportUser(JsonElement Id, string? Username, string? DisplayName, string? Role);
 
     public async Task<ImportResult> RunAsync(string appId, string json, bool dryRun)
@@ -80,7 +79,7 @@ public class UserImport(UserManager<DoormanUser> users, DoormanDbContext db, Gra
                 var created = await users.CreateAsync(user);
                 if (!created.Succeeded) throw new InvalidOperationException($"Creating '{name}' failed: {string.Join(", ", created.Errors.Select(x => x.Description))}");
             }
-            if (grant is null) await grants.SetGrantAsync(user.Id, appId, e.Role!, Actor);
+            if (grant is null) await grants.SetGrantAsync(user.Id, appId, e.Role!);
             mapping[id] = user.Id;
             // Only users who still can't sign in need a link; merged users keep their password.
             if (user.PasswordHash is null)

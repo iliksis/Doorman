@@ -49,8 +49,8 @@ public class RefreshTests : IClassFixture<DoormanFactory>
                 var grants = scope.ServiceProvider.GetRequiredService<GrantService>();
                 var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
                 foreach (var rn in new[] { "EDITOR", "ADMIN" })
-                    if (!await db.AppRoles.AnyAsync(x => x.AppId == clientId && x.Name == rn)) await grants.CreateRoleAsync(clientId, rn, "test");
-                await grants.SetGrantAsync(userId, clientId, role, "test");
+                    if (!await db.AppRoles.AnyAsync(x => x.AppId == clientId && x.Name == rn)) await grants.CreateRoleAsync(clientId, rn);
+                await grants.SetGrantAsync(userId, clientId, role);
             }
         }
         static string B64(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -114,7 +114,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
         using (var scope = _f.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
-            await scope.ServiceProvider.GetRequiredService<SessionService>().RevokeAsync(userId, (await db.UserSessions.SingleAsync(s => s.UserId == userId)).Id, SessionEndReason.RevokedByUser, "user", null, null);
+            await scope.ServiceProvider.GetRequiredService<SessionService>().RevokeAsync(userId, (await db.UserSessions.SingleAsync(s => s.UserId == userId)).Id, SessionEndReason.RevokedByUser, "user");
         }
         await AssertRejected(c, refresh, "session revoked");
     }
@@ -125,7 +125,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
         var (_, body, userId, _) = await SignInAsync(beforeExchange: async uid =>
         {
             using var scope = _f.Services.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<SessionService>().RevokeAllAsync(uid, SessionEndReason.RevokedByUser, "user", null, null);
+            await scope.ServiceProvider.GetRequiredService<SessionService>().RevokeAllAsync(uid, SessionEndReason.RevokedByUser, "user");
         });
         Assert.Contains("invalid_grant", body);
         using var s = _f.Services.CreateScope();
@@ -240,7 +240,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
         var (c, refresh, userId, idToken) = await SignInAsync("EDITOR");
         Assert.Equal(["EDITOR"], Roles(idToken));
         using (var scope = _f.Services.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<GrantService>().SetGrantAsync(userId, "rapp", "ADMIN", "test");
+            await scope.ServiceProvider.GetRequiredService<GrantService>().SetGrantAsync(userId, "rapp", "ADMIN");
         var res = await Refresh(c, refresh);
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         Assert.Equal(["ADMIN"], Roles(await IdToken(res)));
@@ -251,7 +251,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
     {
         var (c, refresh, userId, _) = await SignInAsync();
         using (var scope = _f.Services.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<GrantService>().RemoveGrantAsync(userId, "rapp", "test");
+            await scope.ServiceProvider.GetRequiredService<GrantService>().RemoveGrantAsync(userId, "rapp");
         var res = await Refresh(c, refresh);
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         Assert.Contains("invalid_grant", await res.Content.ReadAsStringAsync());
@@ -265,7 +265,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
     {
         var (c, refresh, userId, _) = await SignInAsync(clientId: "doomed");
         using (var scope = _f.Services.CreateScope())
-            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<GrantService>().DeleteAppAsync("doomed", "test"));
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<GrantService>().DeleteAppAsync("doomed"));
         using var s2 = _f.Services.CreateScope();
         var db = s2.ServiceProvider.GetRequiredService<DoormanDbContext>();
         Assert.False(await db.Grants.AnyAsync(g => g.AppId == "doomed"));
@@ -279,7 +279,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
         var (_, _, _, _) = await SignInAsync();
         using var scope = _f.Services.CreateScope();
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            scope.ServiceProvider.GetRequiredService<GrantService>().DeleteRoleAsync("rapp", "EDITOR", "test"));
+            scope.ServiceProvider.GetRequiredService<GrantService>().DeleteRoleAsync("rapp", "EDITOR"));
     }
 
     [Fact]
@@ -288,8 +288,8 @@ public class RefreshTests : IClassFixture<DoormanFactory>
         var (_, _, userId, _) = await SignInAsync();
         using var scope = _f.Services.CreateScope();
         var g = scope.ServiceProvider.GetRequiredService<GrantService>();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => g.CreateRoleAsync("nope", "X", "test"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => g.SetGrantAsync("nobody", "rapp", "EDITOR", "test"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => g.DeleteRoleAsync("rapp", "NOPE", "test"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => g.CreateRoleAsync("nope", "X"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => g.SetGrantAsync("nobody", "rapp", "EDITOR"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => g.DeleteRoleAsync("rapp", "NOPE"));
     }
 }

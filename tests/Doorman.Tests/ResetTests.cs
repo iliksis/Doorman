@@ -195,7 +195,12 @@ public class ResetTests : IClassFixture<DoormanFactory>
         var (code, link) = await RunCli(_f, "reset-link", name);
         Assert.Equal(0, code);
         Assert.Equal(HttpStatusCode.Redirect, (await UseLink(NewClient(), new Uri(link).PathAndQuery, NewPassword)).StatusCode);
-        Assert.Contains("cli.reset_link", await Db(db => db.AuditEvents.Select(e => e.EventType).ToListAsync()));
+        var user = await Db(db => db.Users.SingleAsync(u => u.UserName == name));
+        // One event per action: the link, marked as written by the CLI.
+        var events = await Db(db => db.AuditEvents.Where(e => e.UserId == user.Id && e.EventType != "reset.completed").Select(e => new { e.EventType, e.Details }).ToListAsync());
+        var created = Assert.Single(events);
+        Assert.Equal("reset.link_created", created.EventType);
+        Assert.Equal("""{"source":"cli"}""", created.Details);
     }
 
     [Fact]

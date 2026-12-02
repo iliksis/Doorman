@@ -18,7 +18,7 @@ public class RegisterModel(InviteService invites) : PageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
-        Errors = await invites.RedeemAsync(Code, Username, Password, HttpContext.ClientIp());
+        Errors = await invites.RedeemAsync(Code, Username, Password);
         if (Errors.Count == 0) return RedirectToPage("/Account/Login");
         Password = null;
         CodeUsable = await invites.IsOpenAsync(Code);

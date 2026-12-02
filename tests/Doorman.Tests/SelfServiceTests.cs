@@ -67,7 +67,7 @@ public class SelfServiceTests : IClassFixture<DoormanFactory>
         using var scope = _f.Services.CreateScope();
         Assert.Contains("password.changed",
             await scope.ServiceProvider.GetRequiredService<DoormanDbContext>().AuditEvents.Select(e => e.EventType).ToListAsync());
-        Assert.Contains("\"reason\":\"password-changed\",\"by\":\"user\",\"actorId\":null,\"count\":1", Assert.Single(await Revocations(name)));
+        Assert.Contains("\"reason\":\"password-changed\",\"by\":\"user\",\"count\":1", Assert.Single(await Revocations(name)));
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public class SelfServiceTests : IClassFixture<DoormanFactory>
         Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
         Assert.Equal(HttpStatusCode.Redirect, await Status(a));
         Assert.Equal(HttpStatusCode.OK, await Status(b));
-        Assert.Contains($"\"reason\":\"revoked-by-user\",\"by\":\"user\",\"actorId\":null,\"count\":1,\"sessionId\":\"{sid}\"", Assert.Single(await Revocations(name)));
+        Assert.Contains($"\"reason\":\"revoked-by-user\",\"by\":\"user\",\"count\":1,\"sessionId\":\"{sid}\"", Assert.Single(await Revocations(name)));
     }
 
     [Fact]

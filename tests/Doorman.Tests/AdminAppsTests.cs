@@ -157,11 +157,11 @@ public class AdminAppsTests : IClassFixture<DoormanFactory>
         Assert.Contains("<li>EDITOR", await Post(c, "AddRole", "role-app", ("name", "EDITOR")));
         Assert.Contains("already exists", await Post(c, "AddRole", "role-app", ("name", "EDITOR")));
         using (var scope = _f.Services.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<GrantService>().SetGrantAsync(uid, "role-app", "EDITOR", "test");
+            await scope.ServiceProvider.GetRequiredService<GrantService>().SetGrantAsync(uid, "role-app", "EDITOR");
         Assert.Contains("still granted", await Post(c, "DeleteRole", "role-app", ("name", "EDITOR")));
         using (var scope = _f.Services.CreateScope())
         {
-            await scope.ServiceProvider.GetRequiredService<GrantService>().RemoveGrantAsync(uid, "role-app", "test");
+            await scope.ServiceProvider.GetRequiredService<GrantService>().RemoveGrantAsync(uid, "role-app");
             Assert.True(await scope.ServiceProvider.GetRequiredService<DoormanDbContext>().AppRoles.AnyAsync(r => r.AppId == "role-app"));
         }
         Assert.DoesNotContain("EDITOR", await Post(c, "DeleteRole", "role-app", ("name", "EDITOR")));
@@ -174,7 +174,7 @@ public class AdminAppsTests : IClassFixture<DoormanFactory>
         await CreateApp(c, "del-app");
         await Post(c, "AddRole", "del-app", ("name", "USER"));
         using (var scope = _f.Services.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<GrantService>().SetGrantAsync(uid, "del-app", "USER", "test");
+            await scope.ServiceProvider.GetRequiredService<GrantService>().SetGrantAsync(uid, "del-app", "USER");
         Assert.Matches(@"affects <strong>1</strong> user", await c.GetStringAsync("/admin/apps/del-app?confirmDelete=true"));
         Assert.StartsWith("REDIRECT", await Post(c, "Delete", "del-app"));
         using var s = _f.Services.CreateScope();
