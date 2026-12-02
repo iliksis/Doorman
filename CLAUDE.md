@@ -36,7 +36,7 @@ Single ASP.NET Core Razor Pages project (`src/Doorman`) that is both the login/a
 - `Audit/AuditWriter` records every security-relevant action; new admin/auth flows should write an audit event.
 - Sessions are server-side rows (`UserSessions`) checked on every request and on every token refresh; Grants (one Role per user+App) drive the `roles` claim. See `docs/spec.md` §2–3 and the ADRs before changing session, token or Grant behaviour.
 - All time goes through `TimeProvider`; all timestamps are UTC `DateTime` (SQLite can't query `DateTimeOffset`).
-- Deployment is exactly one Fly.io machine + volume with Litestream backup to Tigris (`fly.toml`, `litestream.yml`, `docs/operations.md`). CI (`.github/workflows/ci.yml`) builds and tests; `deploy.yml` deploys `main`.
+- Deployment is exactly one Fly.io machine + volume with Litestream backup to Tigris (`fly.toml`, `litestream.yml`, `docs/operations.md`). CI is three path-filtered workflows (`ci.yml` server tests, `sdk-dotnet.yml`, `sdk-js.yml`) on PRs and `main`; `deploy.yml` deploys after `CI` succeeds on `main`, whose push filter lists only deploy inputs — keep it in step with what the `Dockerfile` copies.
 
 Tests (`tests/Doorman.Tests`) are integration tests: `DoormanFactory` boots the real app against a temp SQLite file with a `FakeTimeProvider` and generated certs, and strips hosted services (the prune job). Use one factory per test class.
 
