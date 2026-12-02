@@ -208,6 +208,8 @@ PublishScripts/
 **/[Pp]ackages/*
 # except build/, which is used as an MSBuild target.
 !**/[Pp]ackages/build/
+# SDK workspaces live in packages/ (see docs/app-sdk-spec.md)
+!/packages/js/
 # Uncomment if necessary however generally it will be regenerated when needed
 #!**/[Pp]ackages/repositories.config
 # NuGet v3's project.json files produces more ignorable files
@@ -488,3 +490,6 @@ $RECYCLE.BIN/
 
 # Claude Code local files
 .claude/
+
+# SDK sources live under packages/
+!/packages/dotnet/

@@ -67,10 +67,12 @@ onUser(user: { sub: string; name: string; roles: string[] }): Promise<{ id: stri
 
 ### Sign-in
 
-1. `login`: create `state`, a PKCE verifier and a nonce; store the pending sign-in; redirect to Doorman's authorize endpoint. `returnTo` is accepted only as a relative path starting with a single `/`; anything else becomes `/`.
+1. `login`: create `state`, a PKCE verifier and a nonce; store the pending sign-in; redirect to Doorman's authorize endpoint. `returnTo` is accepted only as a relative path starting with a single `/`, with no backslash or control character anywhere (browsers drop tabs and newlines, which would turn `/<TAB>/host` into `//host`); anything else becomes `/`. The response also sets a 10-minute `<cookieName>_login` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`) holding a random value; the pending record stores its hash. This binds the sign-in to the browser that started it, so a callback link sent to someone else cannot sign them in as the attacker (login CSRF). The .NET package gets the same protection from the OIDC handler's correlation cookie.
 2. `callback`:
+   - A callback without the matching login cookie returns **failed**.
    - `error=access_denied` returns the typed result **denied**; the route redirects (303) to `deniedPath`. Any other `error` returns **failed**; the route responds 400 with no body detail.
-   - Otherwise exchange the code with the stored verifier, check `state`, the ID token's issuer, audience, expiry and nonce, call `onUser`, save the App session, set the cookie (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, value 256 random bits) and redirect (303) to `returnTo`. The pending record is deleted on first use.
+   - Otherwise exchange the code with the stored verifier, sending the **configured** `redirectUri` as `redirect_uri` (never the URL the App saw, which a proxy can change), check `state`, the ID token's issuer, audience, expiry and nonce, call `onUser`, save the App session, set the cookie (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, value 256 random bits), clear the login cookie and redirect (303) to `returnTo`. The pending record is deleted on first use.
+   - The session cookie is a **fixed bound of 14 days from sign-in** and is not re-issued. The stored App session slides (14 days from each refresh), so the cookie can only end a session earlier than Doorman would, never later; an active user re-signs in through Doorman at most every 14 days, usually without a prompt. The .NET cookie is a browser-session cookie, so closing the browser also ends it.
 
 ### Resolving a request
 
@@ -145,7 +147,8 @@ app.MapDoormanSdk();      // /auth/login, /auth/callback, /auth/user, POST /auth
 ```
 
 - **Store:** the package implements `ITicketStore` on the cookie handler and serialises the `AuthenticationTicket` itself, so `IAppSessionStore` is the same three string operations as in JS. The cookie holds only the opaque key. `SaveTokens` in the cookie is never used.
-- **Refresh:** written directly (no Duende): one refresh-token POST to Doorman's token endpoint, run from the cookie's `OnValidatePrincipal` on each request, with the same rules as above (`invalid_grant` rejects the principal and deletes the App session; anything else returns 503; single flight per key).
+- **Refresh:** written directly (no Duende): one refresh-token POST to Doorman's token endpoint, run from the cookie's `OnValidatePrincipal` on each request, with the same rules as above (`invalid_grant` rejects the principal and deletes the App session; anything else returns 503; single flight per key). The cookie handler's sliding expiration is **off**: it would re-save the ticket as loaded and undo the rotated tokens after about 7 days. The refresher extends the ticket itself to 14 days from each refresh.
+- **Handler paths:** the OIDC handler's remote sign-out path (`/signout-oidc`) is disabled, since a plain GET to it would end the App session and Doorman has no front-channel logout. The `/auth/*` endpoints allow anonymous callers, so a host fallback policy requiring a signed-in user cannot block sign-in.
 - **Hosting:** frontends and API share one origin: the API serves the built frontends, or a reverse proxy fronts both. The package does not prescribe which. The cookie is `SameSite=Lax`; there is no CORS. In development the SPA dev server proxies `/api` and `/auth` to the API, and the `localhost` redirect URI is registered in Doorman.
 - **CSRF:** `SameSite=Lax` plus middleware that rejects any non-`GET`/`HEAD`/`OPTIONS` request to a cookie-authenticated route unless it carries `X-Requested-With`. No antiforgery tokens.
 - **Frontend contract** (the only thing a frontend relies on):

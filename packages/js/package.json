@@ -1,0 +1,9 @@
+{
+  "name": "doorman-sdk-workspace",
+  "private": true,
+  "workspaces": ["core", "sveltekit", "tanstack"],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "test": "npm test --workspaces"
+  }
+}
