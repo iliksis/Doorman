@@ -109,7 +109,9 @@ public class AuditTests : IClassFixture<DoormanFactory>
             new UserSession { Id = "revoked", UserId = uid, Created = now, LastSeen = now, RevokedAt = now },
             new UserSession { Id = "idle", UserId = uid, Created = now.AddDays(-20), LastSeen = now.AddDays(-15) },
             new UserSession { Id = "old", UserId = uid, Created = now.AddDays(-31), LastSeen = now },
-            new UserSession { Id = "live", UserId = uid, Created = now, LastSeen = now });
+            new UserSession { Id = "live", UserId = uid, Created = now, LastSeen = now },
+            new UserSession { Id = "edge", UserId = uid, Created = now.AddDays(-30), LastSeen = now.AddDays(-14) }, // exactly at both limits: still live
+            new UserSession { Id = "past-edge", UserId = uid, Created = now.AddDays(-30).AddSeconds(-1), LastSeen = now });
         await db.SaveChangesAsync();
 
         await new PruneService(_f.Services.GetRequiredService<IServiceScopeFactory>(), _f.Time, NullLogger<PruneService>.Instance).RunOnceAsync();
@@ -118,7 +120,7 @@ public class AuditTests : IClassFixture<DoormanFactory>
         Assert.DoesNotContain("prune.old", types);
         Assert.Contains("prune.new", types);
         var ids = await db.UserSessions.Select(s => s.Id).ToListAsync();
-        Assert.Equal(new[] { "live" }, ids.Where(i => i is "revoked" or "idle" or "old" or "live"));
+        Assert.Equal(new[] { "edge", "live" }, ids.Where(i => i is "revoked" or "idle" or "old" or "live" or "edge" or "past-edge").Order());
     }
 
     [Fact]

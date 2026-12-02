@@ -8,7 +8,7 @@ namespace Doorman.Identity;
 public class UserAdminService(DoormanDbContext db, AuditWriter audit, SessionService sessions, ResetLinkService links,
     OpenIddict.Abstractions.IOpenIddictTokenManager tokens, OpenIddict.Abstractions.IOpenIddictAuthorizationManager authorizations)
 {
-    public async Task SetDeactivatedAsync(string userId, bool deactivated, string actorId)
+    public async Task SetDeactivatedAsync(string userId, bool deactivated, string actorId, string? ip)
     {
         var user = await FindAsync(userId);
         if (user.IsDeactivated == deactivated) return;
@@ -17,11 +17,11 @@ public class UserAdminService(DoormanDbContext db, AuditWriter audit, SessionSer
         await db.SaveChangesAsync();
         if (deactivated)
         {
-            await sessions.RevokeAllAsync(userId);
+            await sessions.RevokeAllAsync(userId, SessionEndReason.Deactivated, "admin", actorId, ip);
             await tokens.RevokeBySubjectAsync(userId);
             await authorizations.RevokeBySubjectAsync(userId);
         }
-        await audit.WriteAsync(deactivated ? "user.deactivated" : "user.reactivated", userId, details: new { actorId });
+        await audit.WriteAsync(deactivated ? "user.deactivated" : "user.reactivated", userId, ip: ip, details: new { actorId });
     }
 
     public async Task SetAdminAsync(string userId, bool isAdmin, string actorId)
@@ -37,11 +37,10 @@ public class UserAdminService(DoormanDbContext db, AuditWriter audit, SessionSer
     public async Task<string> CreateResetLinkAsync(string userId, string actorId) =>
         await links.CreateAsync(await FindAsync(userId), actorId: actorId);
 
-    public async Task RevokeSessionsAsync(string userId, string actorId)
+    public async Task RevokeSessionsAsync(string userId, string actorId, string? ip)
     {
         await FindAsync(userId);
-        await sessions.RevokeAllAsync(userId);
-        await audit.WriteAsync("session.revoked", userId, details: new { all = true, by = "admin", actorId });
+        await sessions.RevokeAllAsync(userId, SessionEndReason.RevokedByAdmin, "admin", actorId, ip);
     }
 
     private async Task<DoormanUser> FindAsync(string userId) =>

@@ -103,7 +103,7 @@ Decided in [Audit events and retention](https://github.com/iliksis/Doorman/issue
 
 | Area | Events |
 |---|---|
-| Sign-in | login succeeded, login failed, lockout, sign-out, Session revoked (and by whom) |
+| Sign-in | login succeeded, login failed, lockout, sign-out, Session revoked (one event per revoke that ended at least one Session, with the reason — sign-out, replaced at login, revoked by the user, password changed, password reset, deactivated, revoked by an Admin — who acted, and how many) |
 | Tokens | first token issuance per App and Session, refresh rejected (with the reason) |
 | Account | password changed, Reset link created, reset completed, Invite created, redeemed or revoked |
 | Admin | user deactivated or reactivated, `IsAdmin` changed, Grant added, changed or removed, App created, changed or deleted, client secret renewed, Role created or deleted |

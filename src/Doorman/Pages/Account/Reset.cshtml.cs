@@ -32,7 +32,7 @@ public class ResetModel(UserManager<DoormanUser> users, SessionService sessions,
         }
 
         // Sessions first: the password has already changed, so kill old Sessions before anything else can throw.
-        await sessions.RevokeAllAsync(user!.Id);
+        await sessions.RevokeAllAsync(user!.Id, SessionEndReason.PasswordReset, "user", null, HttpContext.ClientIp());
         await users.SetLockoutEndDateAsync(user, null);
         await users.ResetAccessFailedCountAsync(user);
         await audit.WriteAsync("reset.completed", user.Id, ip: HttpContext.ClientIp());

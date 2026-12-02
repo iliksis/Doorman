@@ -25,7 +25,7 @@ public class UsersModel(DoormanDbContext db, UserAdminService admin) : PageModel
 
     public async Task OnGetAsync() => Users = await db.Users.OrderBy(u => u.UserName).ToListAsync();
 
-    public Task<IActionResult> OnPostDeactivateAsync(string id, bool deactivated) => Run(() => admin.SetDeactivatedAsync(id, deactivated, ActorId));
+    public Task<IActionResult> OnPostDeactivateAsync(string id, bool deactivated) => Run(() => admin.SetDeactivatedAsync(id, deactivated, ActorId, HttpContext.ClientIp()));
     public Task<IActionResult> OnPostAdminAsync(string id, bool isAdmin) => Run(() => admin.SetAdminAsync(id, isAdmin, ActorId));
 
     private async Task<IActionResult> Run(Func<Task> action)
