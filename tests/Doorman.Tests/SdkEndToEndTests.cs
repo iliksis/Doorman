@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Web;
 using Doorman.Data;
 using Doorman.Identity;
@@ -22,7 +21,6 @@ namespace Doorman.Tests;
 /// </summary>
 public sealed class SdkEndToEndTests : IAsyncLifetime
 {
-    private const string Password = "correct horse battery";
     private readonly DoormanFactory _f = new();
     private readonly string _clientId = $"app{Guid.NewGuid():N}";
     private string _userId = "";
@@ -38,7 +36,7 @@ public sealed class SdkEndToEndTests : IAsyncLifetime
         using var scope = _f.Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<Identity.DoormanUser>>();
         var user = new Identity.DoormanUser { UserName = _clientId, DisplayName = "Ada" };
-        Assert.True((await users.CreateAsync(user, Password)).Succeeded);
+        Assert.True((await users.CreateAsync(user, DoormanFactory.Password)).Succeeded);
         _userId = user.Id;
         _browser = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = true });
     }
@@ -79,11 +77,7 @@ public sealed class SdkEndToEndTests : IAsyncLifetime
 
         r = await _browser.GetAsync(authorize);
         var loginUrl = Abs(r);
-        var page = await _browser.GetStringAsync(loginUrl);
-        var token = Regex.Match(page, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
-        var returnUrl = HttpUtility.HtmlDecode(Regex.Match(page, "name=\"ReturnUrl\"[^>]*value=\"([^\"]*)\"").Groups[1].Value);
-        r = await _browser.PostAsync(loginUrl, new FormUrlEncodedContent(new Dictionary<string, string>
-            { ["Username"] = _clientId, ["Password"] = Password, ["ReturnUrl"] = returnUrl, ["__RequestVerificationToken"] = token }));
+        r = await _browser.LoginAtAsync(loginUrl.AbsoluteUri, _clientId);
         r = await _browser.GetAsync(Abs(r));
         var callback = Abs(r);
         Assert.StartsWith(_app.Url + "/auth/callback", callback.ToString());

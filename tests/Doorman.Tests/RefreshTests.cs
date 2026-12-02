@@ -2,7 +2,6 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Doorman.Data;
 using Doorman.Identity;
 using Microsoft.AspNetCore.Identity;
@@ -15,7 +14,6 @@ namespace Doorman.Tests;
 
 public class RefreshTests : IClassFixture<DoormanFactory>
 {
-    private const string Password = "correct horse battery";
     private const string Redirect = "https://app.example/callback";
     private readonly DoormanFactory _f;
     public RefreshTests(DoormanFactory f) => _f = f;
@@ -28,7 +26,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<DoormanUser>>();
             var u = new DoormanUser { UserName = name, DisplayName = name };
-            Assert.True((await users.CreateAsync(u, Password)).Succeeded);
+            Assert.True((await users.CreateAsync(u, DoormanFactory.Password)).Succeeded);
             userId = u.Id;
             var apps = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
             if (await apps.FindByClientIdAsync(clientId) is null)
@@ -56,15 +54,11 @@ public class RefreshTests : IClassFixture<DoormanFactory>
         static string B64(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var verifier = B64(RandomNumberGenerator.GetBytes(32));
         var challenge = B64(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
-        var c = _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var c = _f.NewClient();
         var r = await c.GetAsync($"/connect/authorize?client_id={clientId}&response_type=code&scope=openid%20profile%20offline_access" +
             $"&redirect_uri={Uri.EscapeDataString(Redirect)}&code_challenge={challenge}&code_challenge_method=S256");
         var loginUrl = r.Headers.Location!.OriginalString;
-        var page = await c.GetStringAsync(loginUrl);
-        var token = Regex.Match(page, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
-        var returnUrl = System.Web.HttpUtility.HtmlDecode(Regex.Match(page, "name=\"ReturnUrl\"[^>]*value=\"([^\"]*)\"").Groups[1].Value);
-        r = await c.PostAsync(loginUrl, new FormUrlEncodedContent(new Dictionary<string, string>
-            { ["Username"] = name, ["Password"] = Password, ["ReturnUrl"] = returnUrl, ["__RequestVerificationToken"] = token }));
+        r = await c.LoginAtAsync(loginUrl, name);
         r = await c.GetAsync(r.Headers.Location!.OriginalString);
         var query = System.Web.HttpUtility.ParseQueryString(r.Headers.Location!.Query);
         if (role is null) return (c, query["error"]!, userId, "");

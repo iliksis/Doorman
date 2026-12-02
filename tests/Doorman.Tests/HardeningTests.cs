@@ -11,7 +11,7 @@ public class HardeningTests : IClassFixture<DoormanFactory>
 
     private HttpClient Client(string ip)
     {
-        var c = _f.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var c = _f.NewClient();
         c.DefaultRequestHeaders.Add("Fly-Client-IP", ip);
         return c;
     }
