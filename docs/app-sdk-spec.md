@@ -21,7 +21,7 @@ Each SDK is a full session manager for **confidential-client** Apps. It implemen
 
 | Setting | Meaning |
 | --- | --- |
-| `issuer` | Doorman's base URL. Endpoints come from its discovery document. |
+| `issuer` | Doorman's base URL. Endpoints come from its discovery document. JS accepts plain `http` only for a loopback issuer (`localhost`, `127.0.0.1`, `[::1]`). |
 | `clientId`, `clientSecret` | The App's registration in Doorman (confidential, authorization code + PKCE). |
 | `redirectUri` | Absolute URL of the callback route. Must be registered in Doorman. |
 | `postLogoutRedirectUri` | Optional. Must be registered in Doorman. |
@@ -183,8 +183,7 @@ app.MapDoormanSdk();      // /auth/login, /auth/callback, /auth/user, POST /auth
   8. no Grant gives the typed denied result
   9. (.NET) missing CSRF header rejected; `401`, not a redirect
   10. the new tokens are saved even when the user hook throws
-- **.NET only:** one end-to-end test against a real Doorman, reusing `DoormanFactory` with `UseKestrel(0)` and the seeding helpers in `RefreshTests`. Runs in the existing CI job once the package is in `Doorman.slnx`.
-- **JS:** no real-Doorman test. Doorman has no API for creating Apps, users or Grants, so one needs a new test-host project. The first adoption in tt-db or tthub is the real check; build the harness only if that finds a protocol bug.
+- **Conformance against a real Doorman (`SdkEndToEndTests`):** one suite of the contract's scenarios (sign-in with PKCE and the Role, refresh showing a changed Role, revoked Session, removed Grant, sign-out ending the Doorman Session), run once per SDK. Doorman runs in-process over Kestrel (`DoormanFactory.UseKestrel(0)`). A small driver per SDK hides the route differences: the .NET App is hosted in-process, the JS App is `tests/Doorman.Tests/sdk-js-app/app.mjs` (JS core on `node:http`) in a Node process, configured and clocked through test-only endpoints. The JS cases need `npm ci && npm run build` in `packages/js`; without it they skip locally and fail under CI.
 - Already proven in Doorman's own tests: a refresh returns a fresh ID token carrying the current Roles.
 - CI: a new Node job in `ci.yml` (`setup-node`, `npm ci`, `tsc` build, `vitest`, working in `packages/js`).
 

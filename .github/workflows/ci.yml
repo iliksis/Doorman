@@ -5,6 +5,9 @@ on:
       - src/**
       - tests/**
       - packages/dotnet/Doorman.Sdk.AspNetCore/** # SdkEndToEnd tests use it
+      - packages/js/core/** # and so does their JS App
+      - packages/js/package.json
+      - packages/js/package-lock.json
       - Doorman.slnx
       - global.json
       - dotnet-tools.json
@@ -37,4 +40,12 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet build tests/Doorman.Tests --configuration Release
       - run: pwsh tests/Doorman.Tests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+      # SdkEndToEnd runs its scenarios against the built JS core too; under CI they fail instead of skipping without it.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: packages/js/package-lock.json
+      - run: npm ci && npm run build --workspace core
+        working-directory: packages/js
       - run: dotnet test --project tests/Doorman.Tests --configuration Release --no-build
