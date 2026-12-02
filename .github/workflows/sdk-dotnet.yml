@@ -1,0 +1,20 @@
+name: SDK .NET
+on:
+  pull_request:
+    paths: [packages/dotnet/**, global.json, .github/workflows/sdk-dotnet.yml]
+  push:
+    branches: [main]
+    paths: [packages/dotnet/**, global.json, .github/workflows/sdk-dotnet.yml]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test --project packages/dotnet/Doorman.Sdk.AspNetCore.Tests --configuration Release

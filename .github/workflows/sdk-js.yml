@@ -1,0 +1,27 @@
+name: SDK JS
+on:
+  pull_request:
+    paths: [packages/js/**, .github/workflows/sdk-js.yml]
+  push:
+    branches: [main]
+    paths: [packages/js/**, .github/workflows/sdk-js.yml]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/js
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: packages/js/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
