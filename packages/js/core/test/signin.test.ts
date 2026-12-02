@@ -20,6 +20,9 @@ function fakeIssuer() {
     if (url.pathname === '/connect/token') {
       const body = new URLSearchParams(String(init?.body ?? (input instanceof Request ? await input.clone().text() : '')));
       calls.push({ body });
+      // Like Doorman: the code exchange must carry the registered redirect_uri, whatever URL the App saw the callback on.
+      if (body.get('grant_type') === 'authorization_code' && body.get('redirect_uri') !== 'https://app.test/auth/callback')
+        return Response.json({ error: 'invalid_grant' }, { status: 400 });
       const iat = Math.floor(Date.now() / 1000);
       const id = `${b64({ alg: 'RS256' })}.${b64({
         iss: issuer, aud: 'app', sub: 'u1', name: 'Ada', roles: ['admin'], nonce, iat, exp: iat + 300,
@@ -49,9 +52,13 @@ async function startLogin(t: ReturnType<typeof setup>, returnTo?: string) {
   const res = await t.sdk.login(new Request(`https://app.test/auth/login${q}`));
   const loc = new URL(res.headers.get('location')!);
   t.issuerFake.setNonce(loc.searchParams.get('nonce')!);
-  return { res, loc, state: loc.searchParams.get('state')! };
+  const state = loc.searchParams.get('state')!;
+  bindCookies.set(state, res.headers.get('set-cookie')!.split(';')[0]); // what the browser would send back
+  return { res, loc, state };
 }
-const cb = (state: string, extra = '') => new Request(`https://app.test/auth/callback?code=c&state=${state}${extra}`);
+const bindCookies = new Map<string, string>();
+const cb = (state: string, extra = '', origin = 'https://app.test', cookie = bindCookies.get(state)) =>
+  new Request(`${origin}/auth/callback?code=c&state=${state}${extra}`, { headers: cookie ? { cookie } : {} });
 
 describe('sign-in', () => {
   it('redirects to Doorman with PKCE, then callback creates a session that resolveSession returns', async () => {
@@ -123,12 +130,35 @@ describe('sign-in', () => {
 
   it.each([
     ['/a/b?x=1', '/a/b?x=1'], ['//evil.test', '/'], ['https://evil.test', '/'], ['/\\evil.test', '/'], ['rel', '/'],
-  ])('returnTo %s -> %s', async (input, expected) => {
+    ['/\t/evil.test', '/'], ['/\n/evil.test', '/'], ['/a\\b', '/'], ['/a\u007fb', '/'],
+  ])('returnTo %j -> %j', async (input, expected) => {
     const t = setup();
     const { state } = await startLogin(t, input);
     const r = await t.sdk.callback(cb(state));
     if (r.kind !== 'signed-in') throw new Error(r.kind);
     expect(r.response.headers.get('location')).toBe(expected);
+  });
+
+  it('sends the registered redirect_uri even when the callback is reported on another origin', async () => {
+    const t = setup();
+    const { state } = await startLogin(t);
+    const r = await t.sdk.callback(cb(state, '', 'http://internal:3000'));
+    expect(r.kind).toBe('signed-in');
+    expect(t.issuerFake.calls[0].body.get('redirect_uri')).toBe('https://app.test/auth/callback');
+  });
+
+  it('binds the sign-in to the browser that started it (login CSRF)', async () => {
+    const t = setup();
+    const a = await startLogin(t);
+    expect((await t.sdk.callback(cb(a.state, '', undefined, ''))).kind).toBe('failed'); // no cookie
+    const b = await startLogin(t);
+    expect((await t.sdk.callback(cb(b.state, '', undefined, 'doorman_session_login=other'))).kind).toBe('failed'); // someone else's cookie
+    expect(t.issuerFake.calls).toHaveLength(0);
+    const c = await startLogin(t);
+    expect(c.res.headers.get('set-cookie')).toMatch(/^doorman_session_login=.+HttpOnly.+SameSite=Lax.+Max-Age=600/);
+    const ok = await t.sdk.callback(cb(c.state));
+    if (ok.kind !== 'signed-in') throw new Error(ok.kind);
+    expect(ok.response.headers.getSetCookie().some(h => /^doorman_session_login=;.+Max-Age=0/.test(h))).toBe(true);
   });
 
   it('defaults returnTo to the root', async () => {

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Web;
 using Doorman.Sdk.AspNetCore;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -86,6 +87,7 @@ public class SignInTests : IAsyncLifetime
     readonly List<DoormanUser> _hookCalls = [];
     readonly Dictionary<string, string> _jar = [];
     bool _hookThrows;
+    bool _fallbackPolicy;
     string? _postLogout;
     WebApplication _app = null!;
     HttpClient _client = null!;
@@ -101,7 +103,9 @@ public class SignInTests : IAsyncLifetime
         var b = WebApplication.CreateBuilder();
         b.WebHost.UseTestServer();
         b.Services.AddSingleton<TimeProvider>(_time);
-        b.Services.AddAuthorization();
+        if (_fallbackPolicy) // a secure-by-default host: every endpoint without its own policy needs a signed-in user
+            b.Services.AddAuthorizationBuilder().SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        else b.Services.AddAuthorization();
         b.Services.AddDoormanSdk(o =>
         {
             o.Issuer = "https://doorman.test";
@@ -324,11 +328,38 @@ public class SignInTests : IAsyncLifetime
     [InlineData("//evil.test")]
     [InlineData("https://evil.test")]
     [InlineData("/\\evil.test")]
+    [InlineData("/\t/evil.test")] // browsers drop the tab and read //evil.test
+    [InlineData("/\n/evil.test")]
+    [InlineData("/a\\b")]
     public async Task Return_url_must_be_a_relative_path(string returnUrl)
     {
         var res = await SignIn(Uri.EscapeDataString(returnUrl));
 
         Assert.Equal("/", res.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task Remote_sign_out_path_does_not_end_the_session()
+    {
+        await SignIn();
+
+        await Get("/signout-oidc");
+
+        Assert.Equal(1, _store.Count);
+        Assert.Equal(HttpStatusCode.OK, (await Get("/auth/user")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Auth_routes_work_for_anonymous_callers_under_a_fallback_policy()
+    {
+        _fallbackPolicy = true;
+        await RestartAsync();
+
+        var login = await Get("/auth/login");
+        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
+        Assert.StartsWith("https://doorman.test/connect/authorize", login.Headers.Location!.OriginalString);
+        Assert.Equal(HttpStatusCode.OK, (await Post("/auth/logout")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Get("/auth/user")).StatusCode);
     }
 
     // --- refresh ---
@@ -358,6 +389,22 @@ public class SignInTests : IAsyncLifetime
 
         await Get("/auth/user"); // fresh again: no second refresh
         Assert.Equal(1, Refreshes);
+    }
+
+    [Fact]
+    public async Task A_refresh_after_the_ticket_is_half_expired_keeps_the_rotated_tokens()
+    {
+        await SignIn();
+
+        _time.Advance(TimeSpan.FromDays(8)); // past half of the 14-day ticket: the handler would otherwise slide it
+        Assert.Equal(HttpStatusCode.OK, (await Get("/auth/user")).StatusCode);
+        Assert.Contains("at-1", await StoredTicket());
+        Assert.DoesNotContain("at-secret", await StoredTicket());
+
+        _time.Advance(TimeSpan.FromMinutes(11));
+        Assert.Equal(HttpStatusCode.OK, (await Get("/auth/user")).StatusCode);
+        Assert.Equal(2, Refreshes);
+        Assert.Contains("refresh_token=rt-1", _doorman.TokenRequests.Last()); // rt-secret was already rotated away
     }
 
     [Fact]

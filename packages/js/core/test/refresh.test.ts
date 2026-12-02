@@ -56,7 +56,8 @@ function setup(onUser?: (u: DoormanUser) => Promise<{ id: string | number }>) {
       const res = await sdk.login(new Request('https://app.test/auth/login'));
       const loc = new URL(res.headers.get('location')!);
       nonce = loc.searchParams.get('nonce')!;
-      const r = await sdk.callback(new Request(`https://app.test/auth/callback?code=c&state=${loc.searchParams.get('state')}`));
+      const bind = res.headers.get('set-cookie')!.split(';')[0];
+      const r = await sdk.callback(new Request(`https://app.test/auth/callback?code=c&state=${loc.searchParams.get('state')}`, { headers: { cookie: bind } }));
       if (r.kind !== 'signed-in') throw new Error(r.kind);
       const cookie = r.response.headers.get('set-cookie')!.split(';')[0];
       return new Request('https://app.test/', { headers: { cookie } });

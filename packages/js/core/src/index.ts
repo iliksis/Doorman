@@ -37,7 +37,7 @@ export type ResolveResult =
   | { status: 'anonymous'; clearCookie: string }
   | { status: 'unavailable' };
 
-interface PendingSignIn { verifier: string; nonce: string; returnTo: string; expiresAt: number }
+interface PendingSignIn { verifier: string; nonce: string; returnTo: string; bindHash: string; expiresAt: number }
 interface AppSession {
   accessToken: string; refreshToken?: string; idToken?: string;
   issuedAt: number; expiresIn?: number; user: SessionUser; expiresAt: number;
@@ -56,8 +56,8 @@ const userOf = (claims: client.IDToken): DoormanUser => {
 };
 const keyOf = (value: string) => createHash('sha256').update(value).digest('base64url');
 const random = () => randomBytes(32).toString('base64url');
-/** Only a relative path with a single leading slash; a backslash would be read as a second slash by browsers. */
-const safeReturnTo = (v: string | null) => (v && /^\/(?!\/|\\)/.test(v) ? v : '/');
+/** Only a relative path with a single leading slash. Browsers read a backslash as a slash and drop tabs and newlines, so neither may appear anywhere. */
+const safeReturnTo = (v: string | null) => (v && /^\/(?![/\\])[^\\\x00-\x1f\x7f]*$/.test(v) ? v : '/');
 
 export function createDoormanSdk(config: DoormanConfig) {
   const { store, clientId, redirectUri } = config;
@@ -81,9 +81,11 @@ export function createDoormanSdk(config: DoormanConfig) {
     return new Response(null, { status: 303, headers });
   };
 
-  const readCookie = (request: Request) =>
+  // Binds a sign-in to the browser that started it (login CSRF): the callback needs the cookie whose hash the pending record holds.
+  const loginCookieName = `${cookieName}_login`;
+  const readCookie = (request: Request, name = cookieName) =>
     request.headers.get('cookie')?.split(';').map(p => p.trim().split(/=(.*)/s))
-      .find(([n]) => n === cookieName)?.[1];
+      .find(([n]) => n === name)?.[1];
 
   const isFresh = (s: AppSession) =>
     s.expiresIn === undefined || now().getTime() < s.issuedAt + s.expiresIn * 1000;
@@ -140,9 +142,10 @@ export function createDoormanSdk(config: DoormanConfig) {
       const state = random();
       const verifier = client.randomPKCECodeVerifier();
       const nonce = client.randomNonce();
+      const bind = random();
       const pending: PendingSignIn = {
         verifier, nonce, returnTo: safeReturnTo(new URL(request.url).searchParams.get('returnTo')),
-        expiresAt: now().getTime() + PENDING_MS,
+        bindHash: keyOf(bind), expiresAt: now().getTime() + PENDING_MS,
       };
       await store.put(keyOf(state), JSON.stringify(pending), new Date(pending.expiresAt));
       const url = client.buildAuthorizationUrl(cfg, {
@@ -150,7 +153,7 @@ export function createDoormanSdk(config: DoormanConfig) {
         code_challenge: await client.calculatePKCECodeChallenge(verifier),
         code_challenge_method: 'S256',
       });
-      return redirect(url.href);
+      return redirect(url.href, `${loginCookieName}=${bind}; ${cookieAttrs}; Max-Age=${PENDING_MS / 1000}`);
     },
 
     async callback(request: Request): Promise<CallbackResult> {
@@ -163,13 +166,18 @@ export function createDoormanSdk(config: DoormanConfig) {
       if (!raw) return { kind: 'failed' };
       const pending = JSON.parse(raw) as PendingSignIn;
       if (now().getTime() >= pending.expiresAt) return { kind: 'failed' };
+      const bind = readCookie(request, loginCookieName);
+      if (!bind || keyOf(bind) !== pending.bindHash) return { kind: 'failed' };
 
       const error = url.searchParams.get('error');
       if (error) return error === 'access_denied' ? { kind: 'denied' } : { kind: 'failed' };
 
       let tokens: client.TokenEndpointResponse & client.TokenEndpointResponseHelpers;
       try {
-        tokens = await client.authorizationCodeGrant(await oidc(), url, {
+        // openid-client sends the URL it is given as redirect_uri; behind a proxy request.url can differ from the registered one.
+        const registered = new URL(redirectUri);
+        registered.search = url.search;
+        tokens = await client.authorizationCodeGrant(await oidc(), registered, {
           pkceCodeVerifier: pending.verifier, expectedState: state, expectedNonce: pending.nonce,
         });
       } catch {
@@ -193,7 +201,8 @@ export function createDoormanSdk(config: DoormanConfig) {
 
       return {
         kind: 'signed-in',
-        response: redirect(pending.returnTo, `${cookieName}=${cookie}; ${cookieAttrs}; Max-Age=${SESSION_MS / 1000}`),
+        response: redirect(pending.returnTo, `${cookieName}=${cookie}; ${cookieAttrs}; Max-Age=${SESSION_MS / 1000}`,
+          `${loginCookieName}=; ${cookieAttrs}; Max-Age=0`),
       };
     },
 

@@ -80,6 +80,8 @@ public static class DoormanSdkExtensions
                 c.Cookie.SameSite = SameSiteMode.Lax;
                 c.Cookie.SecurePolicy = sdk.Value.SecureCookies ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
                 c.ExpireTimeSpan = TicketStore.Lifetime;
+                // The handler's sliding renewal would re-save the ticket as loaded, undoing a refresh made in the same request; the refresher extends the lifetime itself.
+                c.SlidingExpiration = false;
                 c.SessionStore = store;
                 c.TimeProvider = time;
                 c.Events.OnValidatePrincipal = refresher.ValidateAsync;
@@ -103,6 +105,7 @@ public static class DoormanSdkExtensions
                 o.MapInboundClaims = false;
                 o.GetClaimsFromUserInfoEndpoint = false;
                 o.CallbackPath = new Uri(s.RedirectUri).AbsolutePath;
+                o.RemoteSignOutPath = PathString.Empty; // a GET to /signout-oidc would end the App session; Doorman has no front-channel logout
                 o.Scope.Clear();
                 foreach (var scope in new[] { "openid", "profile", "offline_access" }) o.Scope.Add(scope);
                 o.TokenValidationParameters.NameClaimType = "name";
@@ -171,7 +174,7 @@ public static class DoormanSdkExtensions
     public static IEndpointRouteBuilder MapDoormanSdk(this IEndpointRouteBuilder app)
     {
         app.MapGet("/auth/login", (string? returnUrl) => Results.Challenge(
-            new AuthenticationProperties { RedirectUri = SafeReturnUrl(returnUrl) }, [OidcScheme]));
+            new AuthenticationProperties { RedirectUri = SafeReturnUrl(returnUrl) }, [OidcScheme])).AllowAnonymous();
 
         app.MapGet("/auth/user", (ClaimsPrincipal user) => user.Identity?.IsAuthenticated == true
             ? Results.Ok(new
@@ -180,7 +183,7 @@ public static class DoormanSdkExtensions
                 name = user.FindFirstValue("name"),
                 roles = user.FindAll("roles").Select(c => c.Value).ToArray(),
             })
-            : Results.Unauthorized());
+            : Results.Unauthorized()).AllowAnonymous();
 
         app.MapPost("/auth/logout", async (HttpContext ctx, IOptions<DoormanSdkOptions> sdk, IOptionsMonitor<OpenIdConnectOptions> oidc) =>
         {
@@ -200,14 +203,14 @@ public static class DoormanSdkExtensions
                 ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Doorman.Sdk").LogWarning(e, "Doorman end-session URL unavailable");
             }
             return Results.Ok(new { redirect = after ?? "/" });
-        });
+        }).AllowAnonymous();
 
         return app;
     }
 
-    // Relative paths only: a single leading '/', not '//' or '/\'.
+    // Relative paths only: a single leading '/', not '//' or '/\'. Browsers drop tabs and newlines inside a URL, so no control characters or backslashes anywhere.
     static string SafeReturnUrl(string? url) =>
-        url is ['/', not ('/' or '\\'), ..] || url == "/" ? url : "/";
+        url is ['/', not ('/' or '\\'), ..] && !url.Any(c => char.IsControl(c) || c == '\\') ? url : "/";
 }
 
 sealed class UserHookException(Exception inner) : Exception("The OnUser hook threw.", inner);

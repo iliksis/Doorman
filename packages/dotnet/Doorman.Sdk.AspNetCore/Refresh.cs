@@ -120,6 +120,9 @@ sealed class TokenRefresher(
             ["expires_at"] = (time.GetUtcNow() + TimeSpan.FromSeconds(seconds)).ToString("o", CultureInfo.InvariantCulture),
         }.Select(t => new AuthenticationToken { Name = t.Key, Value = t.Value! }));
         if (idToken is not null) props.Items[PendingHook] = "1"; // no ID token: stored name and Roles stay, hook skipped
+        // 14 days from the last refresh; the cookie handler's sliding renewal is off (it would save a stale ticket).
+        props.IssuedUtc = time.GetUtcNow();
+        props.ExpiresUtc = props.IssuedUtc + TicketStore.Lifetime;
         var fresh = new AuthenticationTicket(new ClaimsPrincipal(ticket.Principal.Identities.First().Clone()), props, ticket.AuthenticationScheme);
         await store.RenewAsync(key, fresh);
         return fresh;
