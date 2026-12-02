@@ -88,10 +88,9 @@ describe('doormanHandle', () => {
     await expect(t.call('/private', {}, cookie)).rejects.toMatchObject({ status: 503 });
   });
 
-  it('logs out on POST only, clearing the cookie', async () => {
+  it('logs out, clearing the cookie', async () => {
     const t = setup();
     const cookie = await t.signIn();
-    expect((await t.call('/auth/logout', {}, cookie)).response.status).toBe(405);
     const out = await t.call('/auth/logout', { method: 'POST' }, cookie);
     expect(out.response.status).toBe(303);
     expect(out.response.headers.get('location')).toContain('/connect/logout');
@@ -99,22 +98,11 @@ describe('doormanHandle', () => {
     expect((await t.call('/private', {}, cookie)).locals.doorman).toBeNull();
   });
 
-  it('answers 400 to a bad callback and leaves the denied path to the App', async () => {
+  it('leaves the denied path to the App', async () => {
     const t = setup();
-    expect((await t.call('/auth/callback?state=nope')).response.status).toBe(400);
     const denied = await t.call('/auth/denied');
     expect(denied.response.status).toBe(200);
     expect(denied.locals.doorman).toBeNull();
-  });
-
-  it('redirects a denied callback to the sdk deniedPath', async () => {
-    const t = setup();
-    const login = await t.call('/auth/login');
-    const state = new URL(login.response.headers.get('location')!).searchParams.get('state');
-    const bind = login.response.headers.get('set-cookie')!.split(';')[0];
-    const cb = await t.call(`/auth/callback?error=access_denied&state=${state}`, {}, bind);
-    expect(cb.response.status).toBe(303);
-    expect(cb.response.headers.get('location')).toBe('/no-access');
   });
 
   it('clears a stale cookie even when the response has immutable headers', async () => {

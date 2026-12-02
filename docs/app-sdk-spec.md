@@ -112,15 +112,20 @@ const sdk = createDoormanSdk(config);
 sdk.login(request): Promise<Response>
 sdk.callback(request): Promise<{ kind: 'signed-in'; response: Response } | { kind: 'denied' } | { kind: 'failed' }>
 sdk.logout(request): Promise<Response>
-sdk.resolveSession(request): Promise<{ status: 'ok'; user: SessionUser } | { status: 'anonymous'; clearCookie: string } | { status: 'unavailable' }>
+sdk.resolveSession(request): Promise<{ status: 'ok'; user: SessionUser } | { status: 'anonymous'; clearCookie?: string } | { status: 'unavailable' }>
+sdk.handle(request): Promise<Response | null>
+sdk.isAuthRoute(request): boolean
 ```
 
-Route paths are not handled in core; the adapters match them. Core is `ESM` with `.d.ts`, built with `tsc` alone.
+- `handle` owns the auth routes (paths from `routes`, a trailing slash ignored): `GET` login and callback, `POST` logout, `405` otherwise. A denied callback redirects to `deniedPath`, a failed one answers `400`. Any other path returns `null`, and the adapter goes on.
+- `clearCookie` is set only when the request carried the session cookie (exact name), so adapters append it as is.
+
+The adapters only bridge their framework's request and locals. Core is `ESM` with `.d.ts`, built with `tsc` alone.
 
 ## `@iliksis/doorman-sdk-sveltekit` (tt-db)
 
 - `doormanHandle(sdk): Handle`, composed with `sequence()`:
-  - serves `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout` (paths from config) by calling core, and a `GET` on the denied path is left to the App;
+  - serves the auth routes through `sdk.handle`, and a `GET` on the denied path is left to the App;
   - on every other request calls `resolveSession`; `unavailable` raises `error(503)`;
   - sets `event.locals.doorman = { sub, name, roles, localUserId } | null` (`App.Locals` typing shipped).
 - The App decides what to protect, for example redirecting `locals.doorman === null` to `/auth/login?returnTo=…`.
@@ -128,7 +133,7 @@ Route paths are not handled in core; the adapters match them. Core is `ESM` with
 
 ## `@iliksis/doorman-sdk-tanstack-start` (tthub)
 
-- `doormanRoutes(sdk)` returns `{ GET, POST }` handlers for a catch-all server route `/auth/$`.
+- `doormanAuthHandler(sdk)` is the GET and POST handler for a catch-all server route `/auth/$`; it answers `404` for any path `sdk.handle` does not serve.
 - `doormanMiddleware(sdk)` is a request middleware that runs `resolveSession` and adds `context.doorman` (same shape as above, or `null`); `unavailable` returns 503.
 - **To confirm at build time:** the exact `createMiddleware` and server-route API names in the installed `@tanstack/react-start` (1.168 at charting). The behaviour above is the spec; the names are not.
 

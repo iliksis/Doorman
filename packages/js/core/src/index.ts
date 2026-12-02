@@ -19,6 +19,8 @@ export interface DoormanConfig {
   store: SessionStore;
   onUser(user: DoormanUser): Promise<{ id: string | number }>;
   deniedPath?: string;
+  /** Default `/auth/login`, `/auth/callback`, `/auth/logout`. */
+  routes?: { login?: string; callback?: string; logout?: string };
   cookieName?: string;
   secureCookies?: boolean;
   /** Test seam. */
@@ -34,7 +36,8 @@ export type CallbackResult =
 
 export type ResolveResult =
   | { status: 'ok'; user: SessionUser }
-  | { status: 'anonymous'; clearCookie: string }
+  /** `clearCookie` is set only when the request carried the session cookie. */
+  | { status: 'anonymous'; clearCookie?: string }
   | { status: 'unavailable' };
 
 interface PendingSignIn { verifier: string; nonce: string; returnTo: string; bindHash: string; expiresAt: number }
@@ -65,6 +68,17 @@ export function createDoormanSdk(config: DoormanConfig) {
   const now = config.now ?? (() => new Date());
   const cookieAttrs = `Path=/; HttpOnly; SameSite=Lax${config.secureCookies === false ? '' : '; Secure'}`;
   const scope = 'openid profile offline_access';
+  const deniedPath = config.deniedPath ?? '/auth/denied';
+  const routes = {
+    login: config.routes?.login ?? '/auth/login',
+    callback: config.routes?.callback ?? '/auth/callback',
+    logout: config.routes?.logout ?? '/auth/logout',
+  };
+  /** Which auth route the request is for, ignoring a trailing slash. */
+  const routeOf = (request: Request) => {
+    const path = new URL(request.url).pathname.replace(/(.)\/$/, '$1');
+    return (Object.keys(routes) as (keyof typeof routes)[]).find(k => routes[k] === path);
+  };
 
   const customFetch = config.fetch as client.CustomFetch | undefined;
   let discovered: Promise<client.Configuration> | undefined;
@@ -133,9 +147,23 @@ export function createDoormanSdk(config: DoormanConfig) {
     return next.user;
   }
 
-  return {
-    /** Where the browser goes when Doorman reports no Grant; the adapters redirect here. */
-    deniedPath: config.deniedPath ?? '/auth/denied',
+  const sdk = {
+    /** Where the browser goes when Doorman reports no Grant. */
+    deniedPath,
+
+    /** Serves `GET` login and callback and `POST` logout; null when the request is not for an auth route. */
+    async handle(request: Request): Promise<Response | null> {
+      const route = routeOf(request);
+      if (!route) return null;
+      if (route === 'logout') return sdk.logout(request); // answers 405 to anything but POST
+      if (request.method !== 'GET') return new Response(null, { status: 405, headers: { allow: 'GET' } });
+      if (route === 'login') return sdk.login(request);
+      const result = await sdk.callback(request);
+      if (result.kind === 'signed-in') return result.response;
+      return result.kind === 'denied' ? redirect(deniedPath) : new Response(null, { status: 400 });
+    },
+
+    isAuthRoute: (request: Request) => routeOf(request) !== undefined,
 
     async login(request: Request): Promise<Response> {
       const cfg = await oidc();
@@ -228,8 +256,8 @@ export function createDoormanSdk(config: DoormanConfig) {
     },
 
     async resolveSession(request: Request): Promise<ResolveResult> {
-      const clearCookie = `${cookieName}=; ${cookieAttrs}; Max-Age=0`;
       const cookie = readCookie(request);
+      const clearCookie = cookie === undefined ? undefined : `${cookieName}=; ${cookieAttrs}; Max-Age=0`;
       const key = cookie ? keyOf(cookie) : undefined;
       const raw = key ? await store.get(key) : undefined;
       if (!key || !raw) return { status: 'anonymous', clearCookie };
@@ -252,6 +280,7 @@ export function createDoormanSdk(config: DoormanConfig) {
       return outcome === 'unavailable' ? { status: 'unavailable' } : { status: 'ok', user: outcome };
     },
   };
+  return sdk;
 }
 
 export class MemoryStore implements SessionStore {
