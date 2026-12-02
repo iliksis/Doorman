@@ -188,22 +188,22 @@ app.MapDoormanSdk();      // /auth/login, /auth/callback, /auth/user, POST /auth
 ([packaging ticket](https://github.com/iliksis/Doorman/issues/51), [read-access ticket](https://github.com/iliksis/Doorman/issues/53))
 
 - `packages/js/{core,sveltekit,tanstack-start}` is its own npm workspace with its own `package.json`; the repo root stays .NET-only. `packages/dotnet/Doorman.Sdk.AspNetCore` joins `Doorman.slnx`. The Doorman server never references the SDK.
-- One **lockstep version** for all four packages, tagged `sdk-vX.Y.Z`, bumped by hand. Start at `0.1.0` and stay `0.x` until tt-db has adopted the SDK. Compatibility with Doorman is stated by contract revision in this repo's docs, since Doorman itself has no versions.
+- One **lockstep version** for all four packages, tagged `sdk-vX.Y.Z`, bumped by hand. The first release was `0.0.1`; stay `0.x` until tt-db has adopted the SDK. Compatibility with Doorman is stated by contract revision in this repo's docs, since Doorman itself has no versions.
 - A new workflow on tags `sdk-v*`, separate from `deploy.yml`: build, test (including the Node job), publish npm and NuGet with the built-in `GITHUB_TOKEN` (`packages: write`). Accepted cost: an SDK-only merge to `main` still redeploys Doorman.
 - npm needs `repository` and `publishConfig.registry`; NuGet needs `<RepositoryUrl>`, so the package links to this repo.
 - Compiled ESM with `.d.ts`; no bundler, no CommonJS.
 
 ### Visibility
 
-The packages are **public**. A package starts private on first publish, so the release process must set each one public once in its package settings. This cannot be undone.
+The packages are **public**, and making a package public cannot be undone. GitHub says a package starts private on first publish, but after the first release (`sdk-v0.0.1`) all four showed "This package is currently public" in their package settings without anyone changing them. Check a package's settings after each new package is first published instead of assuming either way.
 
-### Consuming (fallbacks until anonymous installs are confirmed)
+### Consuming
 
-Unverified: whether GitHub's npm and NuGet registries serve public packages without a token. Check at the first install. Until then:
+**Public does not mean anonymous.** Tested against the registries with the four published packages (0.0.1): `npm view` without a token answers `401 authentication token not provided`, and with an invalid token `401 User cannot be authenticated`. NuGet's index answers 401 without credentials but 200 with any credentials. So every consumer needs a real token for npm, and credentials configured for NuGet, exactly as below.
 
 - **Local dev:** one classic PAT with only `read:packages`, one-year expiry, kept in the password manager and in the user-level `~/.npmrc` and NuGet credential store. Each consumer commits a project `.npmrc` with only `@iliksis:registry=https://npm.pkg.github.com`.
 - **GitHub Actions:** the built-in `GITHUB_TOKEN` with `permissions: packages: read`.
-- **Docker builds on Fly (tt-db, tthub):** pass `GITHUB_TOKEN` as a build secret (`flyctl deploy --build-secret`) and read it with `RUN --mount=type=secret`, so it never lands in an image layer. tt-db's Dockerfile copies `.npmrc`, which must stay token-free. Unverified: `--build-secret` support; if missing, use a Fly app secret.
+- **Docker builds on Fly (tt-db, tthub):** pass `GITHUB_TOKEN` as a build secret (`flyctl deploy --build-secret`) and read it with `RUN --mount=type=secret`, so it never lands in an image layer. tt-db's Dockerfile copies `.npmrc`, which must stay token-free. `flyctl deploy` has the `--build-secret` flag (checked in its help); a real build with it has not been run yet.
 
 ## What each App's adoption requires
 
