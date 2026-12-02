@@ -12,6 +12,7 @@ public static class Cli
         if (args is ["import-users", ..])
         {
             using var importScope = services.CreateScope();
+            importScope.ServiceProvider.GetRequiredService<Actor>().Source = "cli";
             return await UserImport.RunCliAsync(importScope.ServiceProvider, args, output);
         }
         if (args is not [("create-admin" or "reset-link") and var command, var username])
@@ -21,6 +22,7 @@ public static class Cli
         }
 
         using var scope = services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<Actor>().Source = "cli";
         // Precondition of both commands: fail before create-admin leaves a half-created user.
         if (string.IsNullOrWhiteSpace(scope.ServiceProvider.GetRequiredService<IConfiguration>()["BaseUrl"]))
         {
@@ -49,7 +51,7 @@ public static class Cli
         }
 
         var link = await links.CreateAsync(user);
-        await audit.WriteAsync(command == "create-admin" ? "cli.create_admin" : "cli.reset_link", user.Id, details: new { source = "cli" });
+        if (command == "create-admin") await audit.WriteAsync("cli.create_admin", user.Id);
         await output.WriteLineAsync(link);
         return 0;
     }

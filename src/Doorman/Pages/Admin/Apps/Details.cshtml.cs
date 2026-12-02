@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Doorman.Data;
 using Doorman.Identity;
 using Microsoft.AspNetCore.Authorization;
@@ -22,20 +21,17 @@ public class DetailsModel(DoormanDbContext db, IOpenIddictApplicationManager app
     /// <summary>The renewed client secret; only ever in the response to the renew POST.</summary>
     public string? NewSecret { get; private set; }
 
-    private string? Ip => HttpContext.ClientIp();
-    private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
-
     public async Task<IActionResult> OnGetAsync() => await LoadAsync() ? Page() : NotFound();
 
-    public Task<IActionResult> OnPostAddRoleAsync(string? name) => Act(() => grants.CreateRoleAsync(Id, name?.Trim() ?? "", Actor, Ip));
+    public Task<IActionResult> OnPostAddRoleAsync(string? name) => Act(() => grants.CreateRoleAsync(Id, name?.Trim() ?? ""));
 
-    public Task<IActionResult> OnPostDeleteRoleAsync(string name) => Act(() => grants.DeleteRoleAsync(Id, name, Actor, Ip));
+    public Task<IActionResult> OnPostDeleteRoleAsync(string name) => Act(() => grants.DeleteRoleAsync(Id, name));
 
-    public Task<IActionResult> OnPostRenewAsync() => Act(async () => NewSecret = await grants.RenewSecretAsync(Id, Actor, Ip));
+    public Task<IActionResult> OnPostRenewAsync() => Act(async () => NewSecret = await grants.RenewSecretAsync(Id));
 
     public async Task<IActionResult> OnPostDeleteAsync()
     {
-        try { await grants.DeleteAppAsync(Id, Actor, Ip); }
+        try { await grants.DeleteAppAsync(Id); }
         catch (InvalidOperationException e) { Error = e.Message; return await LoadAsync() ? Page() : NotFound(); }
         return RedirectToPage("Index");
     }

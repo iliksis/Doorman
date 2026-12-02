@@ -103,11 +103,15 @@ public class AdminUsersTests : IClassFixture<DoormanFactory>
         var admin = await NewUser(true);
         var other = await NewUser(false);
         var c = await SignIn(admin);
+        c.DefaultRequestHeaders.Add("Fly-Client-IP", "203.0.113.9"); // TrustFlyClientIp is on in the test host
         await Post(c, "/admin/users", "Admin", new() { ["id"] = other, ["isAdmin"] = "true" });
         Assert.True(await Db(async d => (await d.Users.FindAsync(other))!.IsAdmin));
         await Post(c, "/admin/users", "Admin", new() { ["id"] = other, ["isAdmin"] = "false" });
         Assert.False(await Db(async d => (await d.Users.FindAsync(other))!.IsAdmin));
-        Assert.True(await Audited("user.admin_changed", other));
+        // The acting Admin and the IP come from the request, not from the caller.
+        var last = await Db(d => d.AuditEvents.Where(e => e.EventType == "user.admin_changed" && e.UserId == other).OrderBy(e => e.Id).LastAsync());
+        Assert.Equal("203.0.113.9", last.Ip);
+        Assert.Equal($"{{\"isAdmin\":false,\"actorId\":\"{admin}\"}}", last.Details);
     }
 
     [Fact]
@@ -198,6 +202,6 @@ public class AdminUsersTests : IClassFixture<DoormanFactory>
         await Post(c, $"/admin/users/{other}", "RevokeSessions", new());
         Assert.NotEqual(HttpStatusCode.OK, (await theirs.GetAsync("/account")).StatusCode);
         var details = await Db(d => d.AuditEvents.Where(e => e.EventType == "session.revoked" && e.UserId == other).Select(e => e.Details).ToListAsync());
-        Assert.Equal($"{{\"reason\":\"revoked-by-admin\",\"by\":\"admin\",\"actorId\":\"{admin}\",\"count\":1,\"sessionId\":null}}", Assert.Single(details));
+        Assert.Equal($"{{\"reason\":\"revoked-by-admin\",\"by\":\"admin\",\"count\":1,\"sessionId\":null,\"actorId\":\"{admin}\"}}", Assert.Single(details));
     }
 }

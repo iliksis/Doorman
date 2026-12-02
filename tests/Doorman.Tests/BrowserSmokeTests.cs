@@ -40,8 +40,8 @@ public class BrowserSmokeTests : IClassFixture<DoormanFactory>
                     Permissions.ResponseTypes.Code, Permissions.Scopes.Profile },
             });
             var grants = sp.GetRequiredService<GrantService>();
-            await grants.CreateRoleAsync("smoke", "USER", "test");
-            await grants.SetGrantAsync((await sp.GetRequiredService<UserManager<DoormanUser>>().FindByNameAsync("alice"))!.Id, "smoke", "USER", "test");
+            await grants.CreateRoleAsync("smoke", "USER");
+            await grants.SetGrantAsync((await sp.GetRequiredService<UserManager<DoormanUser>>().FindByNameAsync("alice"))!.Id, "smoke", "USER");
         }
 
         var server = _f.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First().TrimEnd('/');

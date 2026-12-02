@@ -187,7 +187,7 @@ public class SignInTests : IClassFixture<DoormanFactory>
         Assert.Null(sessions[1].RevokedAt);
         var revoked = await Db(db => db.AuditEvents.Where(e => e.EventType == "session.revoked" && e.UserId == sessions[0].UserId)
             .Select(e => e.Details).ToListAsync());
-        Assert.Equal($"{{\"reason\":\"replaced\",\"by\":\"user\",\"actorId\":null,\"count\":1,\"sessionId\":\"{sessions[0].Id}\"}}", Assert.Single(revoked));
+        Assert.Equal($"{{\"reason\":\"replaced\",\"by\":\"user\",\"count\":1,\"sessionId\":\"{sessions[0].Id}\"}}", Assert.Single(revoked));
     }
 
     [Fact]

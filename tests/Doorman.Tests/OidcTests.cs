@@ -42,8 +42,8 @@ public class OidcTests : IClassFixture<DoormanFactory>
                 },
             });
             var grants = scope.ServiceProvider.GetRequiredService<GrantService>();
-            await grants.CreateRoleAsync("testapp", "USER", "test");
-            await grants.SetGrantAsync(userId, "testapp", "USER", "test");
+            await grants.CreateRoleAsync("testapp", "USER");
+            await grants.SetGrantAsync(userId, "testapp", "USER");
         }
 
         var verifier = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');

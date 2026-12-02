@@ -132,7 +132,7 @@ public static class OidcSetup
         var (role, reason) = await access.CheckAsync(sub, sid, request.ClientId!);
         if (role is null)
         {
-            await audit.WriteAsync(request.IsRefreshTokenGrantType() ? "refresh.rejected" : "code.rejected", sub, request.ClientId, ctx.ClientIp(),
+            await audit.WriteAsync(request.IsRefreshTokenGrantType() ? "refresh.rejected" : "code.rejected", sub, request.ClientId,
                 new { sessionId = sid, reason });
             return Results.Forbid(Denied(Errors.InvalidGrant, reason == AppAccess.GrantMissing ? "The user has no access to this App." : "The session is no longer valid."),
                 [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
@@ -143,7 +143,7 @@ public static class OidcSetup
             // Once per App and Session: the Details text is the dedup key.
             var details = JsonSerializer.Serialize(new { sessionId = sid });
             if (!await db.AuditEvents.AnyAsync(e => e.EventType == "token.first_issued" && e.AppId == request.ClientId && e.Details == details))
-                await audit.WriteAsync("token.first_issued", sub, request.ClientId, ctx.ClientIp(), new { sessionId = sid });
+                await audit.WriteAsync("token.first_issued", sub, request.ClientId, new { sessionId = sid });
         }
         return Results.SignIn(principal, authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }

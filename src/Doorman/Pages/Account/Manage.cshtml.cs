@@ -46,7 +46,7 @@ public class ManageModel(UserManager<DoormanUser> users, SignInManager<DoormanUs
         var check = await signIn.CheckPasswordSignInAsync(user, currentPassword ?? "", lockoutOnFailure: true);
         if (!check.Succeeded)
         {
-            await audit.WriteAsync(check.IsLockedOut ? "login.lockout" : "password.change.failed", user.Id, ip: HttpContext.ClientIp());
+            await audit.WriteAsync(check.IsLockedOut ? "login.lockout" : "password.change.failed", user.Id);
             Errors.Add(check.IsLockedOut ? "Konto vorübergehend gesperrt." : "Aktuelles Passwort ist falsch.");
             Sessions = await sessions.LiveForUserAsync(UserId);
             return Page();
@@ -54,8 +54,8 @@ public class ManageModel(UserManager<DoormanUser> users, SignInManager<DoormanUs
         var result = await users.ChangePasswordAsync(user, currentPassword!, newPassword ?? "");
         if (result.Succeeded)
         {
-            await audit.WriteAsync("password.changed", user.Id, ip: HttpContext.ClientIp());
-            await sessions.RevokeOthersAsync(user.Id, CurrentSessionId, SessionEndReason.PasswordChanged, "user", null, HttpContext.ClientIp());
+            await audit.WriteAsync("password.changed", user.Id);
+            await sessions.RevokeOthersAsync(user.Id, CurrentSessionId, SessionEndReason.PasswordChanged, "user");
             Message = "Passwort geändert. Alle anderen Sitzungen wurden beendet.";
         }
         else Errors.AddRange(result.Errors.Select(e => e.Description));
@@ -66,7 +66,7 @@ public class ManageModel(UserManager<DoormanUser> users, SignInManager<DoormanUs
     public async Task<IActionResult> OnPostRevokeAsync(string id)
     {
         // Only the user's own Sessions: an id from someone else changes nothing.
-        await sessions.RevokeAsync(UserId, id, SessionEndReason.RevokedByUser, "user", null, HttpContext.ClientIp());
+        await sessions.RevokeAsync(UserId, id, SessionEndReason.RevokedByUser, "user");
         return RedirectToPage(new { tab = "sessions" });
     }
 }

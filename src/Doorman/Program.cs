@@ -11,6 +11,8 @@ builder.Services.AddRazorPages();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddDbContextFactory<DoormanDbContext>((sp, o) =>
     o.UseSqlite($"Data Source={DatabasePath(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>())}").UseOpenIddict());
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<Actor>();
 builder.Services.AddScoped<AuditWriter>();
 builder.Services.AddScoped<GrantService>();
 builder.Services.AddScoped<InviteService>();

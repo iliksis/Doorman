@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Doorman.Data;
 using Doorman.Identity;
 using Microsoft.AspNetCore.Authorization;
@@ -21,12 +20,10 @@ public class UsersModel(DoormanDbContext db, UserAdminService admin) : PageModel
         (string.IsNullOrWhiteSpace(Q) || (u.UserName ?? "").Contains(Q.Trim(), StringComparison.OrdinalIgnoreCase))
         && Filter switch { "admin" => u.IsAdmin, "off" => u.IsDeactivated, _ => true });
 
-    private string ActorId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
-
     public async Task OnGetAsync() => Users = await db.Users.OrderBy(u => u.UserName).ToListAsync();
 
-    public Task<IActionResult> OnPostDeactivateAsync(string id, bool deactivated) => Run(() => admin.SetDeactivatedAsync(id, deactivated, ActorId, HttpContext.ClientIp()));
-    public Task<IActionResult> OnPostAdminAsync(string id, bool isAdmin) => Run(() => admin.SetAdminAsync(id, isAdmin, ActorId));
+    public Task<IActionResult> OnPostDeactivateAsync(string id, bool deactivated) => Run(() => admin.SetDeactivatedAsync(id, deactivated));
+    public Task<IActionResult> OnPostAdminAsync(string id, bool isAdmin) => Run(() => admin.SetAdminAsync(id, isAdmin));
 
     private async Task<IActionResult> Run(Func<Task> action)
     {

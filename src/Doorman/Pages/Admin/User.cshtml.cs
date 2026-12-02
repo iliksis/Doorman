@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Doorman.Data;
 using Doorman.Identity;
 using Microsoft.AspNetCore.Authorization;
@@ -19,34 +18,32 @@ public class UserModel(DoormanDbContext db, GrantService grants, UserAdminServic
     public string? ResetLink { get; private set; }
     [TempData] public string? Error { get; set; }
 
-    private string ActorId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
-
     public async Task<IActionResult> OnGetAsync(string id) => await Load(id) ? Page() : NotFound();
 
     public async Task<IActionResult> OnPostGrantAsync(string id, string appId, string role)
     {
-        try { await grants.SetGrantAsync(id, appId, role, ActorId); }
+        try { await grants.SetGrantAsync(id, appId, role); }
         catch (InvalidOperationException e) { Error = e.Message; }
         return RedirectToPage(new { id });
     }
 
     public async Task<IActionResult> OnPostRemoveGrantAsync(string id, string appId)
     {
-        await grants.RemoveGrantAsync(id, appId, ActorId);
+        await grants.RemoveGrantAsync(id, appId);
         return RedirectToPage(new { id });
     }
 
     public async Task<IActionResult> OnPostResetLinkAsync(string id)
     {
         if (!await Load(id)) return NotFound();
-        ResetLink = await admin.CreateResetLinkAsync(id, ActorId);
+        ResetLink = await admin.CreateResetLinkAsync(id);
         return Page();
     }
 
     public async Task<IActionResult> OnPostRevokeSessionsAsync(string id)
     {
         if (!await db.Users.AnyAsync(u => u.Id == id)) return NotFound();
-        await admin.RevokeSessionsAsync(id, ActorId, HttpContext.ClientIp());
+        await admin.RevokeSessionsAsync(id);
         return RedirectToPage(new { id });
     }
 

@@ -30,13 +30,13 @@ public class ScaffoldTests : IClassFixture<DoormanFactory>
     {
         using var scope = _factory.Services.CreateScope();
         await scope.ServiceProvider.GetRequiredService<AuditWriter>()
-            .WriteAsync("test.event", userId: "u1", ip: "1.2.3.4", details: new { a = 1 });
+            .WriteAsync("test.event", userId: "u1", details: new { a = 1 });
 
         var db = scope.ServiceProvider.GetRequiredService<DoormanDbContext>();
         var e = await db.AuditEvents.SingleAsync(x => x.EventType == "test.event");
         Assert.Equal(_factory.Time.GetUtcNow().UtcDateTime, e.Timestamp);
         Assert.Equal("u1", e.UserId);
-        Assert.Equal("""{"a":1}""", e.Details);
+        Assert.Equal("""{"a":1,"source":"system"}""", e.Details); // no request in this scope
     }
 
     [Fact]
