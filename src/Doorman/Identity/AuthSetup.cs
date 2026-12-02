@@ -56,6 +56,7 @@ public static class AuthSetup
                 o.Cookie.SecurePolicy = e.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always);
 
         services.AddScoped<SessionService>();
+        services.AddScoped<AppAccess>();
         services.AddScoped<ResetLinkService>();
         services.AddScoped<UserAdminService>();
         services.AddScoped<IAuthorizationHandler, AdminHandler>();

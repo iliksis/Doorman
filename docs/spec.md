@@ -36,12 +36,12 @@ Decided in [ADR 0001](adr/0001-sliding-sessions-that-bound-app-sign-ins.md) and 
 - **Session lifetime:** a Session ends after **14 days of inactivity**, and after **30 days at most**. The cookie carries the Session ID, which is checked against `UserSessions` on every request. There's no "remember me" option and no special rule for Admins.
 - **Last seen:** it's written only when the stored value is more than 5 minutes old.
 - **Token lifetimes:** access and ID tokens last **10 minutes**, refresh tokens **14 days**.
-- **On every refresh** (in the token endpoint passthrough):
-  - the Session from the Authorization must not be revoked or expired;
+- **On every code exchange and refresh** (in the token endpoint passthrough, one check in `AppAccess`):
+  - the token must carry its Session, and that Session must not be revoked or expired;
   - the user must not be deactivated (`CanSignInAsync`);
   - a Grant must exist for `client_id`.
 
-  If any check fails, the refresh returns `invalid_grant`. Otherwise the `roles` claim is rebuilt from the database and the Session's last-seen is updated.
+  If any check fails, the request returns `invalid_grant`. Otherwise the `roles` claim is rebuilt from the database and the Session's last-seen is updated.
 - **Token claims:** `sub` (the Doorman user ID), `name`, and `roles` as an array that currently always holds exactly one element.
 - **Ending the Session:** the end-session endpoint ends the Doorman Session. Apps then fail their next refresh within 10 minutes. There's no front-channel or back-channel logout.
 - **Introspection and revocation:** revocation is enabled for every client, and introspection only for confidential clients.
@@ -104,7 +104,7 @@ Decided in [Audit events and retention](https://github.com/iliksis/Doorman/issue
 | Area | Events |
 |---|---|
 | Sign-in | login succeeded, login failed, lockout, sign-out, Session revoked (one event per revoke that ended at least one Session, with the reason — sign-out, replaced at login, revoked by the user, password changed, password reset, deactivated, revoked by an Admin — who acted, and how many) |
-| Tokens | first token issuance per App and Session, refresh rejected (with the reason) |
+| Tokens | first token issuance per App and Session, code exchange or refresh rejected (`code.rejected` / `refresh.rejected`, with the Session and the reason) |
 | Account | password changed, Reset link created, reset completed, Invite created, redeemed or revoked |
 | Admin | user deactivated or reactivated, `IsAdmin` changed, Grant added, changed or removed, App created, changed or deleted, client secret renewed, Role created or deleted |
 | CLI | `create-admin`, `reset-link`, `import-users` |
