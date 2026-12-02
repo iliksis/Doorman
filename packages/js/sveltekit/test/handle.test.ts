@@ -56,7 +56,8 @@ function setup() {
     const login = await call('/auth/login?returnTo=/private');
     const loc = new URL(login.response.headers.get('location')!);
     nonce = loc.searchParams.get('nonce')!;
-    const cb = await call(`/auth/callback?code=c&state=${loc.searchParams.get('state')}`);
+    const bind = login.response.headers.get('set-cookie')!.split(';')[0]; // the login cookie the browser sends back
+    const cb = await call(`/auth/callback?code=c&state=${loc.searchParams.get('state')}`, {}, bind);
     return cb.response.headers.get('set-cookie')!.split(';')[0];
   };
   return { call, signIn, down: () => (refresh = 'down'), advance: (ms: number) => (clock = new Date(clock.getTime() + ms)) };
@@ -110,7 +111,8 @@ describe('doormanHandle', () => {
     const t = setup();
     const login = await t.call('/auth/login');
     const state = new URL(login.response.headers.get('location')!).searchParams.get('state');
-    const cb = await t.call(`/auth/callback?error=access_denied&state=${state}`);
+    const bind = login.response.headers.get('set-cookie')!.split(';')[0];
+    const cb = await t.call(`/auth/callback?error=access_denied&state=${state}`, {}, bind);
     expect(cb.response.status).toBe(303);
     expect(cb.response.headers.get('location')).toBe('/no-access');
   });

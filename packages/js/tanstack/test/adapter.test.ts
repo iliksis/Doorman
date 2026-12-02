@@ -53,7 +53,8 @@ function setup() {
     const login = await auth({ request: new Request('https://app.test/auth/login?returnTo=/private') });
     const loc = new URL(login.headers.get('location')!);
     nonce = loc.searchParams.get('nonce')!;
-    const cb = await auth({ request: new Request(`https://app.test/auth/callback?code=c&state=${loc.searchParams.get('state')}`) });
+    const bind = login.headers.get('set-cookie')!.split(';')[0]; // the login cookie the browser sends back
+    const cb = await auth(req(`/auth/callback?code=c&state=${loc.searchParams.get('state')}`, undefined, bind));
     return cb.headers.get('set-cookie')!.split(';')[0];
   };
   return { call, auth, signIn, down: () => (refresh = 'down'), advance: (ms: number) => (clock = new Date(clock.getTime() + ms)) };
@@ -100,7 +101,8 @@ describe('doorman tanstack adapter', () => {
     expect((await t.auth(req('/auth/callback?state=nope'))).status).toBe(400);
     const login = await t.auth(req('/auth/login'));
     const state = new URL(login.headers.get('location')!).searchParams.get('state');
-    const denied = await t.auth(req(`/auth/callback?error=access_denied&state=${state}`));
+    const bind = login.headers.get('set-cookie')!.split(';')[0];
+    const denied = await t.auth(req(`/auth/callback?error=access_denied&state=${state}`, undefined, bind));
     expect(denied.headers.get('location')).toBe('/no-access');
     expect((await t.auth(req('/auth/other'))).status).toBe(404);
   });
