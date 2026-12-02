@@ -67,7 +67,7 @@ public static class OidcSetup
     }
 
     private static async Task<IResult> Authorize(HttpContext ctx, IOpenIddictApplicationManager apps,
-        IOpenIddictAuthorizationManager authorizations, UserManager<DoormanUser> users, TimeProvider time, DoormanDbContext db)
+        IOpenIddictAuthorizationManager authorizations, UserManager<DoormanUser> users, TimeProvider time, AppAccess access)
     {
         var request = ctx.GetOpenIddictServerRequest()!;
         var cookie = await ctx.AuthenticateAsync(AuthSetup.Scheme);
@@ -79,7 +79,7 @@ public static class OidcSetup
         var user = (await users.FindByIdAsync(cookie.Principal.FindFirstValue(ClaimTypes.NameIdentifier)!))!;
         var app = (await apps.FindByClientIdAsync(request.ClientId!))!; // the server already validated the client
         // Spec §3: no Grant, no access.
-        if (!await db.Grants.AnyAsync(g => g.UserId == user.Id && g.AppId == request.ClientId))
+        if ((await access.CheckAsync(user.Id, sid, request.ClientId!)).Role is null)
             return Results.Forbid(Denied("access_denied", "You have no access to this App."), [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
 
         var identity = new ClaimsIdentity("Doorman", Claims.Name, Claims.Role);
@@ -119,39 +119,31 @@ public static class OidcSetup
             .SetDestinations(Destinations.AccessToken, Destinations.IdentityToken));
     }
 
-    private static async Task<IResult> Token(HttpContext ctx, AuditWriter audit, DoormanDbContext db, SessionService sessions)
+    private static async Task<IResult> Token(HttpContext ctx, AuditWriter audit, DoormanDbContext db, AppAccess access)
     {
         var request = ctx.GetOpenIddictServerRequest()!;
         if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
             return Results.Forbid(authenticationSchemes: [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
 
         var principal = (await ctx.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme)).Principal!;
-        if (request.IsRefreshTokenGrantType() && principal.FindFirstValue(AuthSetup.SessionClaim) is { } rsid)
-        {
-            // Spec §3: the Session behind the refresh token must still be live (also bumps last-seen).
-            if (await sessions.RejectionAsync(rsid) is { } reason)
-            {
-                await audit.WriteAsync("refresh.rejected", principal.GetClaim(Claims.Subject), request.ClientId, ctx.ClientIp(), new { sessionId = rsid, reason });
-                return Results.Forbid(Denied(Errors.InvalidGrant, "The session is no longer valid."),
-                    [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
-            }
-        }
-        // Spec §3: the Grant must still exist; the roles claim is rebuilt from it on every code exchange and refresh.
+        // Spec §3: a live Session and a Grant, for code exchange and refresh alike; the roles claim is rebuilt from the Grant every time.
         var sub = principal.GetClaim(Claims.Subject);
-        var role = await db.Grants.Where(g => g.UserId == sub && g.AppId == request.ClientId).Select(g => g.Role).FirstOrDefaultAsync();
+        var sid = principal.FindFirstValue(AuthSetup.SessionClaim);
+        var (role, reason) = await access.CheckAsync(sub, sid, request.ClientId!);
         if (role is null)
         {
-            if (request.IsRefreshTokenGrantType())
-                await audit.WriteAsync("refresh.rejected", sub, request.ClientId, ctx.ClientIp(), new { reason = "grant removed" });
-            return Results.Forbid(Denied(Errors.InvalidGrant, "The user has no access to this App."), [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
+            await audit.WriteAsync(request.IsRefreshTokenGrantType() ? "refresh.rejected" : "code.rejected", sub, request.ClientId, ctx.ClientIp(),
+                new { sessionId = sid, reason });
+            return Results.Forbid(Denied(Errors.InvalidGrant, reason == AppAccess.GrantMissing ? "The user has no access to this App." : "The session is no longer valid."),
+                [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
         }
         SetRoles((ClaimsIdentity)principal.Identity!, role);
-        if (request.IsAuthorizationCodeGrantType() && principal.FindFirstValue(AuthSetup.SessionClaim) is { } sid)
+        if (request.IsAuthorizationCodeGrantType())
         {
             // Once per App and Session: the Details text is the dedup key.
             var details = JsonSerializer.Serialize(new { sessionId = sid });
             if (!await db.AuditEvents.AnyAsync(e => e.EventType == "token.first_issued" && e.AppId == request.ClientId && e.Details == details))
-                await audit.WriteAsync("token.first_issued", principal.GetClaim(Claims.Subject), request.ClientId, ctx.ClientIp(), new { sessionId = sid });
+                await audit.WriteAsync("token.first_issued", sub, request.ClientId, ctx.ClientIp(), new { sessionId = sid });
         }
         return Results.SignIn(principal, authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }

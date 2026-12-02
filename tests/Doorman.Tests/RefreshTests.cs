@@ -20,7 +20,7 @@ public class RefreshTests : IClassFixture<DoormanFactory>
     private readonly DoormanFactory _f;
     public RefreshTests(DoormanFactory f) => _f = f;
 
-    private async Task<(HttpClient C, string Refresh, string UserId, string IdToken)> SignInAsync(string? role = "EDITOR", string clientId = "rapp")
+    private async Task<(HttpClient C, string Refresh, string UserId, string IdToken)> SignInAsync(string? role = "EDITOR", string clientId = "rapp", Func<string, Task>? beforeExchange = null)
     {
         var name = $"user{Guid.NewGuid():N}";
         string userId;
@@ -69,11 +69,13 @@ public class RefreshTests : IClassFixture<DoormanFactory>
         var query = System.Web.HttpUtility.ParseQueryString(r.Headers.Location!.Query);
         if (role is null) return (c, query["error"]!, userId, "");
         var code = query["code"]!;
+        if (beforeExchange is not null) await beforeExchange(userId);
         var res = await c.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "authorization_code", ["code"] = code, ["redirect_uri"] = Redirect,
             ["client_id"] = clientId, ["client_secret"] = "s3cret", ["code_verifier"] = verifier,
         }));
+        if (!res.IsSuccessStatusCode) return (c, await res.Content.ReadAsStringAsync(), userId, "");
         var json = JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement;
         return (c, json.GetProperty("refresh_token").GetString()!, userId, json.GetProperty("id_token").GetString()!);
     }
@@ -115,6 +117,32 @@ public class RefreshTests : IClassFixture<DoormanFactory>
             await scope.ServiceProvider.GetRequiredService<SessionService>().RevokeAsync(userId, (await db.UserSessions.SingleAsync(s => s.UserId == userId)).Id, SessionEndReason.RevokedByUser, "user", null, null);
         }
         await AssertRejected(c, refresh, "session revoked");
+    }
+
+    [Fact]
+    public async Task Code_exchange_fails_after_session_revoked()
+    {
+        var (_, body, userId, _) = await SignInAsync(beforeExchange: async uid =>
+        {
+            using var scope = _f.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<SessionService>().RevokeAllAsync(uid, SessionEndReason.RevokedByUser, "user", null, null);
+        });
+        Assert.Contains("invalid_grant", body);
+        using var s = _f.Services.CreateScope();
+        var db = s.ServiceProvider.GetRequiredService<DoormanDbContext>();
+        var e = await db.AuditEvents.SingleAsync(x => x.EventType == "code.rejected" && x.UserId == userId);
+        Assert.Contains("session revoked", e.Details);
+        Assert.False(await db.AuditEvents.AnyAsync(x => x.EventType == "token.first_issued" && x.UserId == userId));
+    }
+
+    [Fact]
+    public async Task Access_without_a_Session_claim_is_rejected()
+    {
+        var (_, _, userId, _) = await SignInAsync();
+        using var scope = _f.Services.CreateScope();
+        var (role, reason) = await scope.ServiceProvider.GetRequiredService<AppAccess>().CheckAsync(userId, null, "rapp");
+        Assert.Null(role);
+        Assert.Equal("session missing", reason);
     }
 
     [Fact]
